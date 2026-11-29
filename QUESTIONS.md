@@ -105,3 +105,11 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 |---|---|---|---|
 | 2025 Q10 | runners on a circle, meeting on a circle | Running towards each other around a circle: between two meetings they cover one whole lap together | [PDF](output/previews/set-01/by_level/Grade_03-04_Ecolier/y2025_q10.pdf) |
 | 2025 Q21 | bracelet, loops and neighbours | Closed loops: groups of neighbours can wrap around the start; recognise the same bracelet turned | [PDF](output/previews/set-01/by_level/Grade_03-04_Ecolier/y2025_q21.pdf) |
+
+## International Kangaroo (IKMC) 2020, Ecolier Grade 3-4
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2020 Q18 | no two alike, scoops and toppings, pairing up | Start with the biggest group: if its scoops are all different and it has as many scoops as there are kinds of topping, it uses every kind. Cross those off, then the next group | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q18.pdf) |
+| 2020 Q23 | cutting keys, different pieces, splitting shapes | Cut where there is only one way (the end of the stem, a square that sticks out), then compare the pieces: a cut only works if no two pieces are the same figure, even turned round or flipped | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q23.pdf) |
+| 2020 Q24 | biggest result, letter calculations, place value | Find how much each letter counts (its place value in every place it stands, minus if the number is taken away): the biggest digits go to the letters that add the most, the smallest to the ones that take away the most | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q24.pdf) |

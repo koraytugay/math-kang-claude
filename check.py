@@ -73,7 +73,8 @@ def preview(gen, per_variant: int = 2) -> Path:
     return out
 
 
-CONTESTS = {"set-03": ("canada", "Canada Math Kangaroo"), "set-01": ("austria", "Austrian Kangaroo")}
+CONTESTS = {"set-03": ("canada", "Canada Math Kangaroo"), "set-01": ("austria", "Austrian Kangaroo"),
+            "set-02": ("ikmc", "International Kangaroo (IKMC)")}
 WORKFLOW = ROOT / ".github" / "workflows" / "generate-exam.yml"
 
 

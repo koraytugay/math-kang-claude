@@ -65,6 +65,10 @@ on:
         description: 'Austrian Kangaroo 2025, Ecolier Grade 3-4: runners on a circle, bracelet'
         type: boolean
         default: false
+      ikmc_2020:
+        description: 'International Kangaroo (IKMC) 2020, Ecolier Grade 3-4: no two alike, cutting keys, biggest result'
+        type: boolean
+        default: false
       # END contests
 
 permissions:
@@ -124,6 +128,7 @@ jobs:
           if [ "${{ inputs.austria_2023 }}" = "true" ]; then SOURCES+=("set-01/2023"); fi
           if [ "${{ inputs.austria_2024 }}" = "true" ]; then SOURCES+=("set-01/2024"); fi
           if [ "${{ inputs.austria_2025 }}" = "true" ]; then SOURCES+=("set-01/2025"); fi
+          if [ "${{ inputs.ikmc_2020 }}" = "true" ]; then SOURCES+=("set-02/2020"); fi
           # END contest-sources
 
           if [ ${#SOURCES[@]} -gt 0 ]; then
