@@ -25,7 +25,7 @@ from functools import lru_cache
 from itertools import permutations
 
 from kangaroo import Question, numeric_choices, variant
-from kangaroo.choices import number_in
+from kangaroo.choices import Choices, number_in
 
 META = {
     "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q24",
@@ -35,7 +35,7 @@ META = {
     "keywords": ["biggest result", "letter calculations", "place value"],
     "sticker": ("🔝", "Top digit"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 MINUS = "−"
@@ -77,23 +77,33 @@ def brute(terms, biggest=True):
 
 @lru_cache(maxsize=64)
 def _brute(terms, biggest):
-    """Try every way of replacing the letters by different digits 1-9: (best value, all assignments that give it)."""
+    """Try every way of replacing the letters by different digits 1-9: (best value, all assignments that give it).
+    Each try adds up "letter x what its places are worth" (fast); the best ones are then recalculated
+    from the written-out numbers to be sure."""
     letters = sorted({c for _, word in terms for c in word})
+    wt = weights(list(terms))
+    ws = [wt[c] for c in letters]
     best, which = None, []
     for perm in permutations(range(1, 10), len(letters)):
-        d = dict(zip(letters, perm))
-        v = value(terms, d)
+        v = 0
+        for a, b in zip(ws, perm):
+            v += a * b
         if best is None or (v > best if biggest else v < best):
-            best, which = v, [d]
+            best, which = v, [perm]
         elif v == best:
-            which.append(d)
-    return best, which
+            which.append(perm)
+    out = [dict(zip(letters, p)) for p in which]
+    assert all(value(terms, d) == best for d in out)
+    return best, out
 
 
-def make_terms(rng, signs, lengths, n_letters, accept):
-    """Random letters in the slots of the numbers; every letter is used and some are used twice."""
+def make_terms(rng, signs, lengths, n_letters, biggest=True, mixed=False, positive=False):
+    """Random letters in the slots of the numbers; every letter is used and some are used twice.
+    Kept only when no two letters count the same (one best way) and the "written order" way is not the best.
+    mixed=False: every letter is only in added numbers or only in taken-away ones (like the contest);
+    mixed=True: at least one letter is in both. positive: the smallest result must stay above zero."""
     slots = sum(lengths)
-    for _ in range(20000):
+    for _ in range(30000):
         letters = rng.sample(LETTERS, n_letters)
         fill = list(letters) + [rng.choice(letters) for _ in range(slots - n_letters)]
         rng.shuffle(fill)
@@ -106,45 +116,64 @@ def make_terms(rng, signs, lengths, n_letters, accept):
         w = weights(terms)
         if len(set(w.values())) != len(w) or 0 in w.values():
             continue
-        if accept(terms, w):
-            return terms, w
+        both = [c for c in w if {s for s, word in terms if c in word} == {1, -1}]
+        if bool(both) != mixed:
+            continue
+        if positive and value(terms, best_assignment(w, False)) <= 0:
+            continue
+        ans = value(terms, best_assignment(w, biggest))
+        if len({ans} | {v for v, _ in mistakes(terms, w, biggest)}) < 4:
+            continue
+        return terms, w
     raise RuntimeError("no calculation found")
 
 
-def show(terms):
-    out = terms[0][1] if terms[0][0] > 0 else MINUS + terms[0][1]
+def render(terms, word_text):
+    """The calculation as text; word_text turns a word (KAN) into what is shown (KAN or 986)."""
+    out = word_text(terms[0][1]) if terms[0][0] > 0 else MINUS + word_text(terms[0][1])
     for s, word in terms[1:]:
-        out += f" {'+' if s > 0 else MINUS} {word}"
+        out += f" {'+' if s > 0 else MINUS} {word_text(word)}"
     return out
 
 
-def counts_text(w):
-    parts = []
+def show(terms):
+    return render(terms, lambda word: word)
+
+
+def counts_text(terms, w):
+    """"K counts 100, A counts 10 + 1 = 11, R counts -100" - what each letter is worth in all its places."""
+    parts = {}
+    for sign, word in terms:
+        for pos, c in enumerate(word):
+            parts.setdefault(c, []).append(sign * 10 ** (len(word) - 1 - pos))
+
+    def num(v):
+        return f"{v}" if v > 0 else f"{MINUS}{-v}"
+    out = []
     for c in sorted(w, key=lambda c: -w[c]):
-        parts.append(f"{c} counts {w[c]}" if w[c] > 0 else f"{c} counts {MINUS}{-w[c]}")
-    return ", ".join(parts)
+        ps = parts[c]
+        if len(ps) == 1:
+            out.append(f"{c} counts {num(ps[0])}")
+        else:
+            expr = num(ps[0]) + "".join(f" + {p}" if p > 0 else f" {MINUS} {-p}" for p in ps[1:])
+            out.append(f"{c} counts {expr} = {num(w[c])}")
+    return ", ".join(out)
 
 
 def explain(terms, w, digit, biggest=True):
     sgn = 1 if biggest else -1
     top = sorted((c for c in w if sgn * w[c] > 0), key=lambda c: -digit[c])      # get the biggest digits
     low = sorted((c for c in w if sgn * w[c] < 0), key=lambda c: digit[c])      # get the smallest digits
-    if biggest:
-        who_top, who_low = "that add the most", "that take away the most"
-    else:
-        who_top, who_low = "that take away the most", "that add the most"
-    sent = (f"Each letter counts as much as the places it stands in: {counts_text(w)}. "
+    who_top, who_low = (("that add the most", "that take away the most") if biggest
+                        else ("that take away the most", "that add the most"))
+    sent = (f"Each letter counts as much as the places it stands in: {counts_text(terms, w)}. "
             f"For the {'biggest' if biggest else 'smallest'} result, the biggest digits go to the letters "
             f"{who_top} ({', '.join(f'{c} = {digit[c]}' for c in top)})")
     if low:
         sent += (f" and the smallest digits to the letters {who_low} "
                  f"({', '.join(f'{c} = {digit[c]}' for c in low)})")
-    sent += ". "
-    nums = [(s_, int("".join(str(digit[c]) for c in word))) for s_, word in terms]
-    calc = str(nums[0][1]) if nums[0][0] > 0 else MINUS + str(nums[0][1])
-    for s_, n in nums[1:]:
-        calc += f" {'+' if s_ > 0 else MINUS} {n}"
-    return sent + f"{calc} = {value(terms, digit)}."
+    calc = render(terms, lambda word: "".join(str(digit[c]) for c in word))
+    return sent + f". {calc} = {value(terms, digit)}."
 
 
 def mistakes(terms, w, biggest=True):
@@ -170,7 +199,7 @@ def mistakes(terms, w, biggest=True):
     out.append((value(terms, d), f"find the {'smallest' if biggest else 'biggest'} result instead"))
     # 5: big digits for everything, ignoring which letters are taken away
     d = best_assignment({c: abs(w[c]) for c in w}, True)
-    out.append((value(terms, d), f"give big digits to the letters that are taken away too"))
+    out.append((value(terms, d), "give big digits to the letters that are taken away too"))
     return out
 
 
@@ -179,7 +208,7 @@ STORY = "Ann replaces letters in the calculation {calc} with numbers from 1 to 9
         "The same letters are replaced by the same numbers and different letters by different numbers."
 
 
-def result_question(rng, terms, w, biggest, diff, harder_note=""):
+def result_question(rng, terms, w, biggest, diff):
     digit = best_assignment(w, biggest)
     ans = value(terms, digit)
     ms = [(v, t) for v, t in mistakes(terms, w, biggest) if v != ans]
@@ -195,53 +224,51 @@ def result_question(rng, terms, w, biggest, diff, harder_note=""):
 
 @variant(difficulty=1, rungs=("aligned", "harder"))
 def largest_result(rng, harder):
-    """The contest question: a number taken away and a number added, repeated letters; the largest result."""
-    if harder:
-        terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 7, lambda t, w: True)
-    else:
-        terms, w = make_terms(rng, [1, -1, 1], [3, 3, 2], 6, lambda t, w: mistakes_differ(t, w))
+    """The contest question: a number taken away and two added, repeated letters; the largest result.
+    Harder: a letter that is in an added AND a taken-away number (its two places cancel a little)."""
+    terms, w = make_terms(rng, [1, -1, 1], [3, 3, 2], 6, mixed=harder)
     return result_question(rng, terms, w, True, 1)
-
-
-def mistakes_differ(terms, w, biggest=True):
-    """Keep calculations where the 'in the order written' way is not already the best."""
-    ans = value(terms, best_assignment(w, biggest))
-    return len({ans} | {v for v, _ in mistakes(terms, w, biggest)}) >= 4
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))
 def only_adding(rng, harder):
     """Everything is added: the biggest digits go to the biggest places, and to the letters used twice."""
-    lengths = [3, 3, 2] if harder else [3, 2, 2]
-    terms, w = make_terms(rng, [1] * len(lengths), lengths, 5,
-                          lambda t, w: mistakes_differ(t, w))
+    terms, w = make_terms(rng, [1, 1, 1], [3, 3, 3] if harder else [3, 3, 2], 5)
     return result_question(rng, terms, w, True, 1)
 
 
-@variant(difficulty=2, rungs=("aligned", "aligned"))
+@variant(difficulty=2, rungs=("aligned", "harder"))
 def smallest_result(rng, harder):
     """Turned round: the smallest result (two numbers added, one taken away, so it stays above zero)."""
-    for _ in range(300):
-        terms, w = make_terms(rng, [1, 1, -1], [3, 3, 2], 6, lambda t, w: True)
-        if value(terms, best_assignment(w, False)) > 0 and mistakes_differ(terms, w, False):
-            break
-    else:
-        raise RuntimeError("no calculation found")
+    terms, w = make_terms(rng, [1, 1, -1], [3, 3, 2], 6, biggest=False, mixed=harder, positive=True)
     return result_question(rng, terms, w, False, 2)
 
 
-@variant(difficulty=2, rungs=("aligned", "aligned"))
+@variant(difficulty=2, rungs=("aligned", "harder"))
 def which_digit(rng, harder):
     """Which digit does a letter stand for when the result is as large as possible?"""
-    terms, w = make_terms(rng, [1, -1, 1], [3, 3, 2], 6, lambda t, w: mistakes_differ(t, w))
+    if harder:
+        terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 7)
+    else:
+        terms, w = make_terms(rng, [1, -1, 1], [3, 3, 2], 6)
     digit = best_assignment(w, True)
     naive = {c: 9 - i for i, c in enumerate(dict.fromkeys(c for _, word in terms for c in word))}
-    letter = rng.choice([c for c in w if naive[c] != digit[c]] or list(w))
+    letter = rng.choice(sorted(w))
     ans = digit[letter]
+    extreme = (9, "give the biggest digit to every letter that is added") if w[letter] > 0 else \
+              (1, "give the smallest digit to every letter that is taken away")
     wrong = [(naive[letter], "give the biggest digits to the letters in the order they are written"),
              (best_assignment(w, False)[letter], "work out where the smallest result is, not the largest"),
-             (9 if w[letter] > 0 else 1, "give the biggest digit to every letter that is added")]
-    choices, ai = numeric_choices(ans, [(v, t) for v, t in wrong if v != ans], rng, lo=1, order="asc")
+             extreme]
+    labels = {}
+    for v, why in wrong:
+        if v != ans:
+            labels.setdefault(v, why)
+    others = [d for d in range(1, 10) if d != ans and d not in labels]      # fill with digits (never above 9)
+    rng.shuffle(others)
+    values = sorted([ans] + list(labels)[:4] + others[:max(0, 4 - len(labels))])
+    choices = Choices([str(v) for v in values], {i: labels[v] for i, v in enumerate(values) if v in labels})
+    ai = values.index(ans)
     text = (STORY.format(calc=show(terms)) + f"\n\nWhen the result is as large as possible, which number does "
             f"the letter {letter} stand for?")
 
@@ -254,9 +281,6 @@ def which_digit(rng, harder):
 
 @variant(difficulty=3, rungs=("harder", "harder"))
 def more_letters(rng, harder):
-    """More letters and more numbers: four numbers, two of them taken away (and 8 letters when harder)."""
-    if harder:
-        terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 8, lambda t, w: True)
-    else:
-        terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 7, lambda t, w: mistakes_differ(t, w))
+    """More letters and more numbers: four numbers, two of them taken away (and mixed letters when harder)."""
+    terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 7, mixed=harder)
     return result_question(rng, terms, w, True, 3)

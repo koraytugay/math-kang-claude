@@ -20,7 +20,7 @@ all pieces different even when flipping is allowed; an "impossible" key has none
 from itertools import combinations
 
 from kangaroo import Question, numeric_choices, variant
-from kangaroo.choices import number_in, text_choices
+from kangaroo.choices import Choices, number_in, text_choices
 from kangaroo.polyomino import DARK, draw_shape, neighbours, normalize, orientations, random_shape, same_shape
 
 META = {
@@ -31,7 +31,7 @@ META = {
     "keywords": ["cutting keys", "different pieces", "splitting shapes"],
     "sticker": ("🔑", "Key cutter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NUM = {2: "two", 3: "three", 4: "four"}
@@ -135,10 +135,7 @@ def sample(rng, n, k, want, tries=40000):
 
 
 def brute_cuts(cells, k, parts):
-    """The same cuts found differently (try every choice of squares for each piece): for the answer checks.
-    Only for 2 or 3 pieces; returns None for more."""
-    if parts > 3:
-        return None
+    """The same cuts found differently (try every choice of squares for each piece): for the answer checks."""
     cells = sorted(cells)
 
     def connected(cs):
@@ -170,10 +167,7 @@ def brute_cuts(cells, k, parts):
 
 def different_cut_exists(cells, k, parts):
     """Independent check: is there a cut whose pieces are pairwise different (flipping counts as the same)?"""
-    all_cuts = brute_cuts(cells, k, parts)
-    if all_cuts is None:
-        all_cuts = cuts(cells, k)
-    return any(all(not same_shape(a, b) for a, b in combinations(cut, 2)) for cut in all_cuts)
+    return any(all(not same_shape(a, b) for a, b in combinations(cut, 2)) for cut in brute_cuts(cells, k, parts))
 
 
 # ------------------------------------------------------------------ drawing and wording
@@ -186,7 +180,7 @@ def question_line(parts, k):
     return f"{NUM[parts]} different figures of {FIG_WORDS[k]} shaded squares"
 
 
-NOTE = " (A figure turned round or flipped over is not a different figure.)"
+NOTE = "A figure turned round or flipped over is not a different figure."
 
 
 # ------------------------------------------------------------------ variants
@@ -203,16 +197,16 @@ def impossible_question(rng, n, k, parts, diff):
                      else "stop after a cut with two matching pieces and think there is no other")
     imp_s = imp[0]
     letter = "ABCDE"[ai]
-    sol = (f"Key {letter} can be cut into pieces of {FIG_WORDS[k]} squares in {len(imp_s.cuts)} "
-           f"way{'s' if len(imp_s.cuts) > 1 else ''}, and every time two of the pieces are the same figure. "
+    how = (f"in {len(imp_s.cuts)} ways, and every time two of the pieces are the same figure"
+           if len(imp_s.cuts) > 1 else "in only one way, and two of its pieces are the same figure")
+    sol = (f"Key {letter} can be cut into pieces of {FIG_WORDS[k]} squares {how}. "
            f"Each of the other keys has a cut where all the figures are different.")
-    from kangaroo.choices import Choices
     choices = Choices([f"key {L}" for L in "ABCDE"], labels)
     cells_of = [s.cells for s in keys]
 
     def check(i):   # brute force: no cut of this key has pairwise different pieces
         return not different_cut_exists(cells_of[i], k, parts)
-    text = (f"Which key would it be <b>impossible</b> to cut into {question_line(parts, k)}?" + NOTE)
+    text = f"{NOTE}\n\nWhich key would it be <b>impossible</b> to cut into {question_line(parts, k)}?"
     return Question(text=text, choices=choices, choice_figures=[pic(c) for c in cells_of], answer=ai,
                     solution=sol, difficulty=diff, check=check)
 
@@ -233,7 +227,7 @@ def two_pieces(rng, harder):
 def which_figure(rng, harder):
     """Turned round: the key is cut into different figures - which of these figures is one of them?"""
     n, k, parts = (20, 5, 4) if harder else (15, 5, 3)
-    (key,) = sample(rng, n, k, [(lambda s: len(s.good) == 1 and len(s.cuts) > 1, 1)])[0:1][0]
+    [key] = sample(rng, n, k, [(lambda s: len(s.good) == 1 and len(s.cuts) > 1, 1)])[0]
     cut = key.good[0]
     right = rng.choice(cut)
     in_good = {canon(p) for p in cut}
@@ -249,9 +243,9 @@ def which_figure(rng, harder):
             seen.add(canon(s))
             wrong.append((s, "pick a figure that does not fit into the key like that"))
     opts = [(normalize(right), None)] + wrong
+    opts = [(rng.choice(orientations(sh)), t) for sh, t in opts]   # drawn turned, so they must be turned in your head
     rng.shuffle(opts)
-    ai = next(i for i, (s, _) in enumerate(opts) if s == normalize(right))
-    from kangaroo.choices import Choices
+    ai = next(i for i, (_, t) in enumerate(opts) if t is None)
     choices = Choices([f"figure {L}" for L in "ABCDE"], {i: t for i, (_, t) in enumerate(opts) if t})
     shapes = [s for s, _ in opts]
     letter = "ABCDE"[ai]
@@ -260,10 +254,10 @@ def which_figure(rng, harder):
     cells, kk = key.cells, k
 
     def check(i):   # some cut with all pieces different has a piece like this figure
-        all_cuts = brute_cuts(cells, kk, parts) or cuts(cells, kk)
+        all_cuts = brute_cuts(cells, kk, parts)
         return any(all(not same_shape(a, b) for a, b in combinations(cut_, 2))
                    and any(same_shape(shapes[i], p) for p in cut_) for cut_ in all_cuts)
-    text = (f"The key is cut into {question_line(parts, k)}." + NOTE + "\n\nWhich of these figures is one of "
+    text = (f"The key is cut into {question_line(parts, k)}. {NOTE}\n\nWhich of these figures is one of "
             f"the {NUM[parts]} pieces?")
     return Question(text=text, figure=pic(key.cells, 130), choices=choices, choice_figures=[pic(s, 40) for s in shapes],
                     answer=ai, solution=sol, difficulty=2, check=check)
@@ -273,7 +267,8 @@ def which_figure(rng, harder):
 def how_many_cuts(rng, harder):
     """In how many ways can the key be cut into different figures?"""
     n, k, parts = (20, 5, 4) if harder else (15, 5, 3)
-    (key,) = sample(rng, n, k, [(lambda s: 2 <= len(s.good) <= 4 and len(s.cuts) > len(s.good), 1)])[0:1][0]
+    cap = 8 if harder else 6    # not too many cuts to count by hand
+    [key] = sample(rng, n, k, [(lambda s: 2 <= len(s.good) <= 4 and len(s.good) < len(s.cuts) <= cap, 1)])[0]
     ans = len(key.good)
     choices, ai = numeric_choices(ans, [(len(key.cuts), "count the cuts where two pieces are the same figure too"),
                                         (1, "stop after the first cut that works")], rng, lo=1, order="asc")
@@ -282,11 +277,11 @@ def how_many_cuts(rng, harder):
            f"all {NUM[parts]} figures are different, the others have at least two figures that match.")
 
     def check(i):   # count the cuts again, written differently
-        all_cuts = brute_cuts(cells, kk, parts) or cuts(cells, kk)
+        all_cuts = brute_cuts(cells, kk, parts)
         good = [c for c in all_cuts if all(not same_shape(a, b) for a, b in combinations(c, 2))]
         return number_in(choices[i]) == len(good)
     text = (f"The key can be cut into {NUM[parts]} figures of {FIG_WORDS[k]} shaded squares in several ways. "
-            f"Cuts in the same places count as one way." + NOTE
-            + f"\n\nIn how many ways are the {NUM[parts]} figures all different?")
+            f"Cuts in the same places count as one way. {NOTE}"
+            f"\n\nIn how many ways are the {NUM[parts]} figures all different?")
     return Question(text=text, figure=pic(key.cells, 130), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=check)
