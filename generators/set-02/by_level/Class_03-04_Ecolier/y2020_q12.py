@@ -1,0 +1,197 @@
+"""2020 Q12 (IKMC, Class 3-4 Ecolier) - a fence of 1 metre poles: rails and posts, one more post than metres.
+
+Original: Lonneke builds a fence using 1 metre long poles. The picture shows a 4 metres long fence.
+How many poles does Lonneke need to build a 10 metres long fence?
+(A) 22  (B) 30  (C) 33  (D) 40  (E) 42      Answer key (Ecolier row): E.
+Figure: two rows of rails (at the top and in the middle), 4 poles each, and 5 posts, each made of
+2 poles one above the other: 8 + 10 = 18 poles.
+
+Solution: a 10 metre fence has 2 rows of 10 rails = 20 poles, and 11 posts of 2 poles = 22 poles:
+42 poles.
+
+Core skill: split the fence into parts that grow in the same way (rails: one per metre in each row;
+posts: one MORE than the metres) and count each part for the new length. Traps: scaling up the
+picture (18 poles for 4 m, so 45 for 10 m), forgetting the extra post at the end (40), counting a
+post as one pole.
+
+Answer checks build the fence as a set of 1 metre pieces on a grid (the same pieces the picture
+draws) and count them, or try every length.
+"""
+from reportlab.lib import colors
+
+from kangaroo import Fig, Question, numeric_choices, value_check, variant
+
+META = {
+    "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q12",
+    "skill": "Split the fence into rails and posts: each row of rails has one pole per metre, and there is one "
+             "more post than metres",
+    "topics": ["patterns", "counting", "arithmetic"],
+    "keywords": ["fence poles", "one more post", "growing fence"],
+    "sticker": ("🪵", "Fence builder"),   # earned when this skill is solid (website)
+    "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
+    "version": 1,
+}
+
+NAMES = ["Lonneke", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
+WOOD = colors.Color(0.89, 0.81, 0.69)
+
+
+def m(n):
+    return f"{n} {'metre' if n == 1 else 'metres'}"
+
+
+# ------------------------------------------------------------------ the fence
+def fence(L, rails, high):
+    """The fence as a set of 1 metre pieces: ('post', x, y) from (x, y) up to (x, y+1), and
+    ('rail', x, y) from (x, y) to (x+1, y). Posts at x = 0..L, `high` poles tall; rails in the top
+    `rails` rows (at heights high, high-1, ...)."""
+    posts = {("post", x, y) for x in range(L + 1) for y in range(high)}
+    rows = {("rail", x, high - r) for x in range(L) for r in range(rails)}
+    return posts | rows
+
+
+def poles(L, rails, high):
+    return len(fence(L, rails, high))
+
+
+def figure(L, rails, high, max_px=None):
+    f = Fig(L, high + 0.6, max_px=max_px or 38 * L, margin=8)
+    t = 0.07
+    for kind, x, y in sorted(fence(L, rails, high)):
+        if kind == "post":
+            f.rect(x - t, y + 0.6 + 0.03, 2 * t, 0.94, fill=WOOD, width=0.8)
+    for kind, x, y in sorted(fence(L, rails, high)):
+        if kind == "rail":
+            f.rect(x - 0.04, y + 0.6 - t, 1.08, 2 * t, fill=WOOD, width=0.8)
+    f.line((0, 0.25), (L, 0.25), width=0.7)
+    f.line((0, 0.15), (0, 0.35), width=0.7)
+    f.line((L, 0.15), (L, 0.35), width=0.7)
+    f.text(L / 2, 0.0, m(L), size=10)
+    return f.drawing()
+
+
+def pole_pic():
+    f = Fig(1, 0.14, max_px=40, margin=3)
+    f.rect(0, 0, 1, 0.14, fill=WOOD, width=0.8)
+    return f.drawing()
+
+
+def shape_words(rails, high):
+    r = {1: "one row of rails", 2: "two rows of rails", 3: "three rows of rails"}[rails]
+    return r, f"posts {high} {'pole' if high == 1 else 'poles'} high"
+
+
+def count_mistakes(L, rails, high, L0):
+    right = poles(L, rails, high)
+    shown = poles(L0, rails, high)
+    out = [(rails * L + high * L, "forget the extra post at the end"),
+           (rails * L + (L + 1), "count each post as one pole")]
+    if shown * L % L0 == 0:
+        out.append((shown * L // L0, "scale up the picture, as if the poles grew in step with the length"))
+    out.append((rails * L + high * (L + 2), "add one post too many"))
+    out.append((right - rails, "count one rail too few in each row"))
+    return [x for x in out if x[0] != right]
+
+
+def solve_text(L, rails, high):
+    rails_n, posts_n = rails * L, high * (L + 1)
+    return (f"A fence of {m(L)} has {rails} {'row' if rails == 1 else 'rows'} of {L} rails = {rails_n} poles, and "
+            f"{L + 1} posts (one more than the metres) of {high} {'pole' if high == 1 else 'poles'} = {posts_n} "
+            f"poles. Together {rails_n + posts_n} poles.")
+
+
+# ------------------------------------------------------------------ questions
+@variant(difficulty=1, rungs=("aligned", "harder"))
+def how_many_poles(rng, harder):
+    """The contest question: the picture shows a short fence (2 rails, posts 2 high), how many for a longer one?"""
+    L0 = rng.choice([3, 4, 5])
+    L = rng.choice(range(15, 31) if harder else [x for x in range(8, 13) if x != L0 * 2] or [10])
+    name = rng.choice(NAMES)
+    ans = poles(L, 2, 2)
+    choices, ai = numeric_choices(ans, count_mistakes(L, 2, 2, L0), rng, lo=1)
+    text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
+            f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
+    return Question(text=text, figure=figure(L0, 2, 2), choices=choices, answer=ai,
+                    solution=f"The picture has {poles(L0, 2, 2)} poles. " + solve_text(L, 2, 2), difficulty=1,
+                    check=value_check(choices, len(fence(L, 2, 2))))
+
+
+@variant(difficulty=1, rungs=("easier", "easier"))
+def a_bit_longer(rng, harder):
+    """Easier: one row of rails and posts one pole high, and only a little longer than the picture."""
+    rails, high = (1, 2) if harder else (1, 1)
+    L0 = rng.choice([3, 4])
+    L = L0 + rng.choice([2, 3])
+    name = rng.choice(NAMES)
+    ans = poles(L, rails, high)
+    choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
+    text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
+            f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
+    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
+                    solution=solve_text(L, rails, high), difficulty=1,
+                    check=value_check(choices, len(fence(L, rails, high))))
+
+
+@variant(difficulty=2)
+def other_fence(rng, harder):
+    """A fence of another shape (3 rows of rails, posts 3 high, ...): the same split into rails and posts."""
+    rails, high = rng.choice([(1, 2), (1, 3), (2, 3), (3, 3)])
+    L0 = rng.choice([3, 4])
+    L = rng.choice(range(16, 26) if harder else range(7, 13))
+    name = rng.choice(NAMES)
+    ans = poles(L, rails, high)
+    choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
+    text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
+            f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
+    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
+                    solution=solve_text(L, rails, high), difficulty=2,
+                    check=value_check(choices, len(fence(L, rails, high))))
+
+
+@variant(difficulty=3)
+def how_long(rng, harder):
+    """Turned round: she has a pile of poles - how long is the longest fence she can build?"""
+    rails, high = rng.choice([(2, 2), (1, 2), (2, 3)]) if harder else (2, 2)
+    L0 = rng.choice([3, 4])
+    L = rng.choice(range(9, 21))
+    extra = rng.randint(1, rails + high - 1) if harder else 0
+    have = poles(L, rails, high) + extra
+    name = rng.choice(NAMES)
+    per = rails + high
+    shown = poles(L0, rails, high)
+    mistakes = [(have // per, "share all the poles out per metre and forget the first post"),
+                (have * L0 // shown, "scale down from the picture, as if the poles grew in step with the length"),
+                (L + 1, "count the posts instead of the metres")]
+    choices, ai = numeric_choices(L, mistakes, rng, lo=1, unit=("metre", "metres"))
+    left = f", with {extra} {'pole' if extra == 1 else 'poles'} left over" if extra else ""
+    text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
+            f"\n\n{name} has {have} poles. How long is the longest fence like this that {name} can build?")
+    sol = (f"The first post takes {high} {'pole' if high == 1 else 'poles'}; after that, every metre takes {rails} "
+           f"rail{'s' if rails > 1 else ''} and one more post of {high}: {per} poles. ({have} - {high}) ÷ {per} = "
+           f"{(have - high) // per}{left}, so {m(L)}.")
+    best = max(x for x in range(1, have + 1) if len(fence(x, rails, high)) <= have)
+    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
+                    difficulty=3, check=value_check(choices, best))
+
+
+@variant(difficulty=3)
+def make_it_longer(rng, harder):
+    """Twist: the fence in the picture is already built - how many MORE poles to make it longer?"""
+    rails, high = rng.choice([(2, 3), (3, 3)]) if harder else (2, 2)
+    L0 = rng.choice([3, 4, 5])
+    add = rng.choice(range(4, 9) if not harder else range(8, 16))
+    L = L0 + add
+    name = rng.choice(NAMES)
+    ans = poles(L, rails, high) - poles(L0, rails, high)
+    mistakes = [(ans + high, "add an extra post for the new part, as if it were a fence of its own"),
+                (poles(L, rails, high), "count all the poles of the long fence"),
+                (add * rails, "add only the rails")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
+    text = (f"{name} has built this fence with 1 metre long poles. It is {m(L0)} long."
+            f"\n\nHow many <b>more</b> poles does {name} need to make it {m(L)} long?")
+    per = rails + high
+    sol = (f"The end post is already there, so each new metre needs {rails} rail{'s' if rails > 1 else ''} and one "
+           f"new post of {high}: {per} poles. {add} more metres: {add} x {per} = {ans} poles.")
+    new = fence(L, rails, high) - fence(L0, rails, high)
+    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
+                    difficulty=3, check=value_check(choices, len(new)))
