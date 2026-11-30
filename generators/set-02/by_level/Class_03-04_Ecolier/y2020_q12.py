@@ -29,7 +29,7 @@ META = {
     "keywords": ["fence poles", "one more post", "growing fence"],
     "sticker": ("🪵", "Fence builder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Lonneke", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -59,7 +59,7 @@ def figure(L, rails, high, max_px=None):
     t = 0.07
     for kind, x, y in sorted(fence(L, rails, high)):
         if kind == "post":
-            f.rect(x - t, y + 0.6 + 0.03, 2 * t, 0.94, fill=WOOD, width=0.8)
+            f.rect(x - t, y + 0.6 + 0.012, 2 * t, 0.976, fill=WOOD, width=0.8)
     for kind, x, y in sorted(fence(L, rails, high)):
         if kind == "rail":
             f.rect(x - 0.04, y + 0.6 - t, 1.08, 2 * t, fill=WOOD, width=0.8)
@@ -107,7 +107,7 @@ def how_many_poles(rng, harder):
     L0 = rng.choice([3, 4, 5])
     L = rng.choice(range(15, 31) if harder else [x for x in range(8, 13) if x != L0 * 2] or [10])
     name = rng.choice(NAMES)
-    ans = poles(L, 2, 2)
+    ans = 2 * L + 2 * (L + 1)                  # rails + posts; the check counts the drawn pieces
     choices, ai = numeric_choices(ans, count_mistakes(L, 2, 2, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
@@ -123,7 +123,7 @@ def a_bit_longer(rng, harder):
     L0 = rng.choice([3, 4])
     L = L0 + rng.choice([2, 3])
     name = rng.choice(NAMES)
-    ans = poles(L, rails, high)
+    ans = rails * L + high * (L + 1)
     choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
@@ -132,14 +132,14 @@ def a_bit_longer(rng, harder):
                     check=value_check(choices, len(fence(L, rails, high))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2, rungs=("aligned", "harder"))
 def other_fence(rng, harder):
     """A fence of another shape (3 rows of rails, posts 3 high, ...): the same split into rails and posts."""
     rails, high = rng.choice([(1, 2), (1, 3), (2, 3), (3, 3)])
     L0 = rng.choice([3, 4])
     L = rng.choice(range(16, 26) if harder else range(7, 13))
     name = rng.choice(NAMES)
-    ans = poles(L, rails, high)
+    ans = rails * L + high * (L + 1)
     choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")

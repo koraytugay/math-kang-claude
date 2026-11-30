@@ -25,7 +25,7 @@ META = {
     "keywords": ["meeting on stairs", "towards each other", "closer each time"],
     "sticker": ("🐇", "Bunny chaser"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 PAIRS = [("kangaroo", "rabbit"), ("cat", "mouse"), ("bear", "fox"), ("frog", "snail"), ("dog", "duck")]
@@ -115,7 +115,7 @@ def where_they_meet(rng, harder):
                     check=value_check(choices, walk(top, up, down)))
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"))
 def how_far_down(rng, harder):
     """The same walk, but the question is about the one coming down: how many steps has it gone down?"""
     a, b = rng.choice(PAIRS)
@@ -130,7 +130,7 @@ def how_far_down(rng, harder):
     text = setup(a, b, up, down, top) + f"\n\nWhen they meet, how many steps has the {b} gone down?"
     sol = (f"Each time they get {up + down} steps closer, so they meet after {top} ÷ {up + down} = {turns} times. "
            f"The {b} has gone down {turns} x {down} = {turns * down} steps (to step {meet}).")
-    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
+    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=value_check(choices, gone))
 
 
@@ -158,7 +158,8 @@ def how_fast_down(rng, harder):
     meet = walk(top, up, down)
     turns = meet // up
     mistakes = [(up, f"give the {a}'s steps"), (turns, "give the number of times instead of the steps"),
-                ((top - meet) // (turns + 1), "count one time too many")]
+                *([((top - meet) // (turns + 1), "count one time too many")] if (top - meet) % (turns + 1) == 0
+                  else [])]
     choices, ai = numeric_choices(down, mistakes, rng, lo=1, unit=("step", "steps"))
     text = (f"The {a} stands at the bottom of the stairs, below step 1, and the {b} stands on the top step, {top}. "
             f"Every time the {a} goes up {steps(up)}, the {b} goes down a few steps (the same number every time). "

@@ -27,7 +27,7 @@ META = {
     "keywords": ["secret number", "same number from each", "compare totals"],
     "sticker": ("🤫", "Secret keeper"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Karin", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -118,13 +118,13 @@ def which_original(rng, harder):
     return one_original(rng, 3, s, results, 1)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"))
 def secret_added(rng, harder):
     """The other way round: the secret number is ADDED to each number - the total grows by three times it."""
     s, results = make(rng, 3, range(5, 13) if harder else range(2, 6),
                       list(range(20, 60)) if harder else list(range(8, 30)))
     results = [r + s for r in results]                       # keep the originals positive
-    return one_original(rng, 3, s, sorted(results, reverse=True), 1, added=True)
+    return one_original(rng, 3, s, sorted(results, reverse=True), 2, added=True)
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))

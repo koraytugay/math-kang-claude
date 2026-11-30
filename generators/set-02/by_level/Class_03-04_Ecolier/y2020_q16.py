@@ -27,7 +27,7 @@ META = {
     "keywords": ["stick squares", "four equal sides", "sticks that fit"],
     "sticker": ("🥢", "Stick squarer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Farid", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -109,12 +109,18 @@ def combos(a, b, smax, lmax):
     return [(s, l) for s in range(0, smax + 1) for l in range(0, lmax + 1) if s + l >= 4]
 
 
+def trivial(c):
+    """One stick of each kind per side (4 short, 4 long, 4 and 4, ...): seen at a glance."""
+    return c[0] % 4 == 0 and c[1] % 4 == 0
+
+
 def pick_options(rng, a, b, want_good, trap=True, smax=7, lmax=6, tries=4000):
     """want_good: how many of the 5 options make a square (1, or 4 for the 'cannot' question). Asks for
     at least one 'total fits but the sticks do not' option among the bad ones when trap=True."""
     allc = combos(a, b, smax, lmax)
-    good = [c for c in allc if square_sides(bag(a, b, *c))]
-    bad = [c for c in allc if c not in good]
+    works = [c for c in allc if square_sides(bag(a, b, *c))]
+    good = [c for c in works if not trivial(c)] or works
+    bad = [c for c in allc if c not in works]
     trapc = [c for c in bad if sum(bag(a, b, *c)) % 4 == 0]
     for _ in range(tries):
         g = rng.sample(good, want_good) if len(good) >= want_good else None
@@ -132,10 +138,10 @@ def pick_options(rng, a, b, want_good, trap=True, smax=7, lmax=6, tries=4000):
 
 
 # ------------------------------------------------------------------ questions
-def which_square(rng, a, b, diff, trap=True):
+def which_square(rng, a, b, diff, trap=True, smax=7, lmax=6):
     name = rng.choice(NAMES)
     for _ in range(50):
-        got = pick_options(rng, a, b, 1, trap)
+        got = pick_options(rng, a, b, 1, trap, smax, lmax)
         if got:
             break
     (good,), bad = got
@@ -143,8 +149,8 @@ def which_square(rng, a, b, diff, trap=True):
     choices, ai = text_choices(words(*good), wrong, rng)
     combo_of = {words(*c): c for c in bad + [good]}
     text = (f"{name} has two types of sticks: short ones, measuring {cm(a)}, and long ones, measuring {cm(b)}."
-            f"\n\nWith which of the combinations below can {name} make a square, without breaking or overlapping "
-            f"the sticks?")
+            f"\n\nWith which of the combinations below can {name} make a square using all the sticks, "
+            f"without breaking or overlapping them?")
     sol = (explain(a, b, *good) + ". The others: " + "; ".join(explain(a, b, *c) for c in bad) + ".")
     return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=diff,
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
@@ -152,9 +158,9 @@ def which_square(rng, a, b, diff, trap=True):
 
 @variant(difficulty=1, rungs=("aligned", "aligned"))
 def contest_sticks(rng, harder):
-    """The contest question: 1 cm and 3 cm sticks (or 1 and 2, 2 and 3), which set makes a square?"""
-    a, b = (1, 3) if not harder else rng.choice([(1, 2), (2, 3)])
-    return which_square(rng, a, b, 1)
+    """The contest question: 1 cm and 3 cm sticks (2 cm and 5 cm when harder), which set makes a square?"""
+    a, b = (1, 3) if not harder else (2, 5)
+    return which_square(rng, a, b, 1, smax=10 if harder else 7, lmax=9 if harder else 6)
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))
@@ -167,7 +173,7 @@ def total_is_enough(rng, harder):
 def _only_total(rng, a, b):
     name = rng.choice(NAMES)
     allc = combos(a, b, 7, 6)
-    good = [c for c in allc if square_sides(bag(a, b, *c))]
+    good = [c for c in allc if square_sides(bag(a, b, *c)) and not trivial(c)]
     off = [c for c in allc if sum(bag(a, b, *c)) % 4]
     g = rng.choice(good)
     bad = rng.sample(off, 4)
@@ -175,8 +181,8 @@ def _only_total(rng, a, b):
     choices, ai = text_choices(words(*g), wrong, rng)
     combo_of = {words(*c): c for c in bad + [g]}
     text = (f"{name} has two types of sticks: short ones, measuring {cm(a)}, and long ones, measuring {cm(b)}."
-            f"\n\nWith which of the combinations below can {name} make a square, without breaking or overlapping "
-            f"the sticks?")
+            f"\n\nWith which of the combinations below can {name} make a square using all the sticks, "
+            f"without breaking or overlapping them?")
     sol = (explain(a, b, *g) + ". The other totals cannot be shared into 4 equal sides: "
            + ", ".join(f"{sum(bag(a, b, *c))} cm" for c in bad) + ".")
     return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
@@ -185,9 +191,9 @@ def _only_total(rng, a, b):
 
 @variant(difficulty=2, rungs=("aligned", "harder"))
 def other_sticks(rng, harder):
-    """Other stick lengths (2 and 3, 1 and 4; 2 and 5 when harder): the same two checks."""
-    a, b = rng.choice([(2, 5), (1, 4), (2, 3)]) if harder else rng.choice([(1, 4), (2, 3), (1, 2)])
-    return which_square(rng, a, b, 2)
+    """Other stick lengths (1 and 2, 2 and 3, 1 and 4; 3 and 4, 2 and 7 when harder): the same two checks."""
+    a, b = rng.choice([(3, 4), (2, 7)]) if harder else rng.choice([(1, 4), (2, 3), (1, 2)])
+    return which_square(rng, a, b, 2, smax=10 if harder else 7, lmax=9 if harder else 6)
 
 
 @variant(difficulty=3)
@@ -204,8 +210,8 @@ def cannot_make(rng, harder):
     choices, ai = text_choices(words(*bad), wrong, rng)
     combo_of = {words(*c): c for c in goods + [bad]}
     text = (f"{name} has two types of sticks: short ones, measuring {cm(a)}, and long ones, measuring {cm(b)}."
-            f"\n\nWith which of the combinations below can {name} <b>not</b> make a square, without breaking or "
-            f"overlapping the sticks?")
+            f"\n\nWith which of the combinations below can {name} <b>not</b> make a square using all the sticks, "
+            f"without breaking or overlapping them?")
     sol = (explain(a, b, *bad) + ". All the others work: " + "; ".join(explain(a, b, *c) for c in goods) + ".")
     return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is None)

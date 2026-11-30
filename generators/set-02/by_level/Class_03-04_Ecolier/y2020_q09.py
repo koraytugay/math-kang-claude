@@ -33,7 +33,7 @@ META = {
     "keywords": ["touching regions", "three colours", "forced colours"],
     "sticker": ("🧅", "Onion peeler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Cindy", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -206,7 +206,7 @@ def red_mistakes(n, red):
 @variant(difficulty=1, rungs=("aligned", "harder"))
 def how_many_red(rng, harder):
     """The contest question: outer ring red, how many red regions?"""
-    k = rng.choice([8, 9, 10] if harder else [5, 6, 7])
+    k = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7, 8])
     shapes = ovals(k)
     n = k + 1
     reds = [i + 1 for i in range(0, n, 3)]
@@ -225,7 +225,7 @@ def how_many_red(rng, harder):
 @variant(difficulty=1, rungs=("aligned", "harder"))
 def how_many_of_other(rng, harder):
     """The outer ring is red and one band is labelled with its colour: how many blue (or yellow) regions?"""
-    k = rng.choice([8, 9, 10] if harder else [5, 6, 7])
+    k = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7, 8])
     shapes = ovals(k)
     n = k + 1
     p = rng.choice([1, 2])                     # the labelled region: the bottom band or the top band
@@ -260,7 +260,7 @@ def how_many_of_other(rng, harder):
 @variant(difficulty=1, rungs=("easier", "easier"))
 def two_colours_target(rng, harder):
     """Easier: a target of circles, only red and blue - each ring touches only its two neighbours."""
-    n = rng.choice([7, 8, 9] if harder else [4, 5, 6])
+    n = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7])
     shapes = rings(n)
     red = (n + 1) // 2
     name = rng.choice(NAMES)
@@ -323,7 +323,7 @@ def bigger_pattern(rng, harder):
     """Twist: a picture of a small pattern, then the question about the same pattern with many more ovals."""
     small = 4
     shapes = ovals(small)
-    k = rng.choice(list(range(14, 21)) if harder else list(range(10, 14)))
+    k = rng.choice(list(range(15, 25)) if harder else list(range(9, 15)))
     n = k + 1
     red = len(range(0, n, 3))
     name = rng.choice(NAMES)

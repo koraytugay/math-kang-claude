@@ -37,7 +37,7 @@ META = {
     "keywords": ["crown tokens", "matching sides", "turning tokens"],
     "sticker": ("🔷", "Token turner"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Amelie", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -130,6 +130,8 @@ def crown_pic(t, turns, marks):
                 cx = sum(p[0] for p in pts) / 3
                 cy = sum(p[1] for p in pts) / 3
                 f.text(cx, cy, str(v), size=9, italic=isinstance(v, str))
+    for j in range(N):                       # each token's outline a bit thicker
+        f.poly([at(triangle(j, m)[1]) for m in range(5)], fill=None, width=1.5)
     return f.drawing()
 
 
@@ -186,7 +188,8 @@ def make(rng, t, placed, dist, known_only=False):
     wrong = {}
     if wrong_way is not None:
         wrong[wrong_way] = "go round each token the wrong way"
-    wrong[same_place] = "copy the number from the same place on the nearest filled-in token"
+    wrong[same_place] = ("copy the number from the same place on the token with the written number" if known_only else
+                         "copy the number from the same place on the nearest filled-in token")
     return dict(start=start, turns_all=turns_all, group=group, xj=xj, xm=xm, ans=ans, wrong=wrong, near=near)
 
 
@@ -213,8 +216,8 @@ def solution(p, t, intro):
             f"shared number to the next token and turn that token to fit. Going towards X, the "
             f"{'shared side has' if len(chain) == 1 else 'shared sides have'} {', '.join(map(str, chain))}. "
             + (f"X is on that last shared side: {p['ans']}." if k == 0 else
-               f"On the X token the shared side has {chain[-1]}, and X is {places(k)} from it: on the token "
-               f"that is {p['ans']}."))
+               f"On the X token the shared side has {chain[-1]}; on the token, {places(k)} from {chain[-1]} is "
+               f"{p['ans']}, so X is {p['ans']}."))
 
 
 def crown_question(rng, t, placed, dist, diff):
@@ -272,8 +275,8 @@ def one_number_known(rng, harder):
     name = rng.choice(NAMES)
     fig = row([token_pic(t), crown_pic(t, {}, {(kj, km): kv, (p["xj"], p["xm"]): "X"})], gap=14)
     text = (f"{name} wants to build a crown using 10 copies of the token on the left. When two tokens share a "
-            f"side, the numbers on that side match. No token is drawn in yet: only the number {kv} is written in "
-            f"one triangle, where it will be.\n\nWhich number goes in the triangle marked with an X?")
+            f"side, the numbers on that side match. No tokens are placed yet. One number, {kv}, is already written "
+            f"in the crown.\n\nWhich number goes in the triangle marked with an X?")
     choices, ai = fixed_options(p["ans"], p["wrong"])
     sol = solution(p, t, f"The {kv} fixes how its token is turned, so every number on that token is known.")
     sols = solve(t, {}, {(kj, km): kv})
