@@ -19,6 +19,7 @@ drop clues that are not needed. So every puzzle has exactly one solution.
 """
 from itertools import permutations
 
+from kangaroo.choices import Choices
 from kangaroo import Question, text_choices, variant
 
 META = {
@@ -27,7 +28,7 @@ META = {
     "topics": ["logic"],
     "keywords": ["logic clues", "who has what"],
     "sticker": ("🗝️", "Clue cracker"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Julien", "Manon", "Nicolas", "Fabienne", "Lucas", "Emma", "Omar", "Mia", "Leo",
@@ -195,11 +196,21 @@ def _intro(th, people, items, clues, facts):
     return text + "\n".join(f"- {c[0]}." for c in clues)
 
 
+def _ruled_out(clues, people, items, p, it):
+    """Why "p has it" is wrong: the one clue that rules it out by itself, if there is one."""
+    could = [a for a in (dict(zip(people, perm)) for perm in permutations(items)) if a[p] == it]
+    for text, test in clues:
+        if not any(test(a) for a in could):
+            return f'miss the clue "{text}"'
+    return "check each clue on its own, not all of them together"
+
+
 def _solution(th, truth):
     return "The only possible matching: " + "; ".join(f"{p} – {it}" for p, it in truth.items()) + "."
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Use one clue at a time to cross out who cannot have it, and keep going until only one person is left.")
 def who_has(rng, harder):
     """Find who has one particular thing (or say it can't be determined - but it always can)."""
     th, people, items, truth, clues, facts = build_puzzle(rng, 5 if harder else 4, allow_direct=False)
@@ -228,24 +239,31 @@ def who_has(rng, harder):
     def check(i):
         owners = {p for a in solve(people, items, clues) for p in people if a[p] == target}
         return len(owners) > 1 if i == 4 else owners == {choices[i]}
+    possible = {p for a in solve(people, items, clues) for p in people if a[p] == target}
+    labels = {i: "stop before using all the clues" if i == 4 else
+              "pick one of the people it could be, but the clues allow more than one" if c in possible else
+              _ruled_out(clues, people, items, c, target) for i, c in enumerate(choices) if i != ans}
+    choices = Choices(choices, labels)
     return Question(text=_intro(th, people, items, clues, facts), after_figure=q, choices=choices,
                     answer=ans, solution=sol, check=check)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Work out the whole matching from the clues first, then check each statement against it.")
 def which_true(rng, harder):
     """Exactly one of five statements is true."""
     th, people, items, truth, clues, facts = build_puzzle(rng, 5 if harder else 4, allow_direct=False)
     p = rng.choice(people)
     correct = th["has"](p, truth[p])
-    wrong = [th["has"](x, it) for x in people for it in items if truth[x] != it]
+    wrong = [(th["has"](x, it), _ruled_out(clues, people, items, x, it)) for x in people for it in items if truth[x] != it]
     choices, ai = text_choices(correct, wrong, rng)
     return Question(text=_intro(th, people, items, clues, facts), after_figure="Which statement is true?",
                     choices=choices, answer=ai, solution=_solution(th, truth),
                     check=statement_check(th, people, items, clues, choices, want_true=True))
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Work out who has what from the clues first, then check each statement against your matching.")
 def which_not_true(rng, harder):
     """The original: four true statements and one false one."""
     n = 5 if harder else 4
@@ -258,6 +276,8 @@ def which_not_true(rng, harder):
     opts = trues + [false]
     rng.shuffle(opts)
     return Question(text=_intro(th, people, items, clues, facts),
-                    after_figure="Which statement is <b>not</b> true?", choices=opts,
+                    after_figure="Which statement is <b>not</b> true?",
+                    choices=Choices(opts, {i: "think this statement is false, but the clues prove it"
+                                           for i, o in enumerate(opts) if o != false}),
                     answer=opts.index(false), solution=_solution(th, truth),
                     check=statement_check(th, people, items, clues, opts, want_true=False))

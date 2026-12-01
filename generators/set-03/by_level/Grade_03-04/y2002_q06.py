@@ -21,7 +21,7 @@ META = {
     "topics": ["geometry", "perimeter"],
     "keywords": ["perimeter", "cutting rectangles"],
     "sticker": ("✂️", "Perimeter pro"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 # square vertex names (top-left, top-right, bottom-right, bottom-left) + cut points (top, bottom)
@@ -43,7 +43,8 @@ def _square_with_cut(s, w, names, shade=None):
     return f.drawing()
 
 
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="Compare the sides of the two shapes: the sides they share cancel out, and only the sides that are different make the difference.")
 def square_minus_strip(rng, harder):
     """The original question, sometimes asked about the *other* rectangle."""
     s = rng.randint(12, 30) if harder else rng.randint(6, 14)
@@ -60,7 +61,13 @@ def square_minus_strip(rng, harder):
         ans = 4 * s - p_rect
         sol = (f"Square: 4 × {s} = {4*s} cm. Rectangle: {w} + {s} + {w} + {s} = {p_rect} cm. "
                f"Difference {4*s} − {p_rect} = {ans} cm.")
-        mistakes = [s - w, 2 * w, 2 * s, p_rect, 4 * (s - w), 4 * s - s - w]
+        mistakes = [(s - w, "count the difference on only one side"),
+                    (2 * w, "compare the square with the other rectangle"),
+                    (2 * s, "count only the two long sides of the rectangle"),
+                    (p_rect, "give the rectangle's perimeter, not the difference"),
+                    (4 * s, "give the square's perimeter, not the difference"),
+                    (4 * s - 4 * w, "take away four short sides instead of two"),
+                    (3 * s - w, "take away only one long and one short side")]
         piece = rect_pts(0, 0, w, s)
     else:
         rect = top + tr + br + bot
@@ -70,7 +77,12 @@ def square_minus_strip(rng, harder):
         ans = 4 * s - p_rect
         sol = (f"<i>{rect}</i> has sides {s - w} and {s} cm, perimeter {p_rect} cm. "
                f"Square: {4*s} cm. Difference {ans} cm (= 2 × {w}).")
-        mistakes = [2 * (s - w), w, s - w, 2 * s, p_rect, 4 * w]
+        mistakes = [(2 * (s - w), "compare the square with the other rectangle"),
+                    (w, "count the difference on only one side"),
+                    (2 * s, "count only the two long sides of the rectangle"),
+                    (p_rect, "give the rectangle's perimeter, not the difference"),
+                    (4 * s, "give the square's perimeter, not the difference"),
+                    (4 * w, f"count the {w} cm four times instead of twice")]
         piece = rect_pts(w, 0, s - w, s)
     after = (f"How many centimetres is the perimeter of the square <i>{sq}</i> larger "
              f"than that of the rectangle <i>{rect}</i>?")
@@ -93,7 +105,8 @@ CONTEXTS = [
 ]
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Every cut becomes an edge of both pieces next to it, so add each cut twice to the perimeter of the square.")
 def pieces_total(rng, harder):
     """Cutting adds every cut line twice - whatever the widths are."""
     k = rng.choice([3, 4] if harder else [2, 2, 3])
@@ -115,7 +128,13 @@ def pieces_total(rng, harder):
     sol = (f"Side = {P} ÷ 4 = {s} {u}. {cut_txt}; each cut is {s} {u} long and is counted twice "
            f"(once for each piece next to it): {P} + {k-1} × 2 × {s} = {ans} {u}. "
            f"The widths of the pieces don't matter!")
-    mistakes = [P, k * P, P + (k - 1) * s, 2 * P, P + 2 * s, P + k * s]
+    mistakes = [(P, "count only the edge of the square, not the cuts"),
+                (k * P, "give every piece the whole square's perimeter"),
+                (P + (k - 1) * s, "count each cut only once"),
+                (2 * P, "double the perimeter of the square"),
+                (P + 2 * s * k, f"count {k} cuts instead of {k - 1}"),
+                (P + 2 * s, "count only one of the cuts"),
+                (2 * s * (k - 1), "give only the cuts, without the edge of the square")]
     choices, a = numeric_choices(ans, mistakes, rng, unit=u, lo=1)
     unit = Fraction(s, 12)        # drawing units -> real length
     edges = [0] + cuts + [12]
@@ -125,7 +144,8 @@ def pieces_total(rng, harder):
                     check=value_check(choices, total))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="When a square is cut off a corner, the two new edges are as long as the two bits of edge that were cut away, so the perimeter stays the same.")
 def corner_cut(rng, harder):
     """Cutting a square from a corner does not change the perimeter."""
     a = rng.randint(8, 20) if harder else rng.randint(6, 12)
@@ -145,13 +165,19 @@ def corner_cut(rng, harder):
     sol = (f"The two new edges ({c} cm and {c} cm) replace the two removed pieces of the outer "
            f"edge, which were also {c} cm and {c} cm. So the perimeter is the same as the "
            f"rectangle's: 2 × ({a} + {b}) = {P} cm.")
-    mistakes = [P - 4 * c, P - 2 * c, P + 2 * c, P - c, a + b, P + 4 * c]
+    mistakes = [(P - 4 * c, "take away all four sides of the small square"),
+                (P - 2 * c, "take away the two cut-off pieces but forget the two new edges"),
+                (P + 2 * c, "add the two new edges but forget the pieces that were cut off"),
+                (a * b - c * c, "work out the area instead of the perimeter"),
+                (a + b, "add the length and the width only once"),
+                (P + 4 * c, "add all four sides of the small square")]
     choices, ai = numeric_choices(P, mistakes, rng, unit="cm", lo=1)
     return Question(text=text, figure=f.drawing(), after_figure=after,
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, perimeter(pts)))
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="A notch in the middle of a side keeps the length across but adds its two sides, so the perimeter grows by two depths.")
 def notch(rng, harder):
     """A notch in the middle of a side DOES increase the perimeter (by 2 × depth)."""
     a = rng.randint(10, 24) if harder else rng.randint(8, 14)
@@ -174,13 +200,19 @@ def notch(rng, harder):
            f"and the two sides of the notch add 2 × {d} cm. "
            f"Perimeter = 2 × ({a} + {b}) + 2 × {d} = {P} cm.")
     base = 2 * (a + b)
-    mistakes = [base, base - n, base + d, base + 2 * n, base + 2 * d + 2 * n, base - n + 2 * d]
+    mistakes = [(base, "forget the two sides of the notch"),
+                (base - n, "take away the notch's width and forget its sides"),
+                (base + d, "add only one side of the notch"),
+                (base + 2 * n, "use the width of the notch instead of its depth"),
+                (base + 2 * d + n, "add the bottom of the notch as a new edge too"),
+                (base - n + 2 * d, "take away the notch's width as well")]
     choices, ai = numeric_choices(P, mistakes, rng, unit="cm", lo=1)
     return Question(text=text, figure=f.drawing(), after_figure=after,
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, perimeter(pts)))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Write the strip's perimeter in strip widths: a long side is as long as all the strips side by side, then work back.")
 def strips_to_square(rng, harder):
     """Work backwards: from the perimeter of one strip to the square."""
     k = rng.choice([2, 3, 4] if harder else [2, 3])
@@ -198,10 +230,18 @@ def strips_to_square(rng, harder):
             f"The perimeter of each strip is {p} cm.")
     if ask_side:
         after, ans = "How long is the side of the square?", s
-        mistakes = [4 * s, p // 2, m, m * (k + 1), p - s, 2 * m]
+        mistakes = [(4 * s, "give the perimeter of the square instead of its side"),
+                    (p // 2, "halve the strip's perimeter and stop"),
+                    (m, "give the width of a strip"), (p, "give the strip's perimeter"),
+                    (p - 2 * m, "take away the strip's two short sides and stop")]
+        if p % 4 == 0:
+            mistakes.append((p // 4, "divide the strip's perimeter by 4, as if the strip were a square"))
     else:
         after, ans = "What is the perimeter of the square?", 4 * s
-        mistakes = [k * p, 2 * p, s, 2 * s, p + 2 * m, 4 * m * (k + 1)]
+        mistakes = [(k * p, "add up the perimeters of all the strips"), (2 * p, "double the strip's perimeter"),
+                    (s, "give the side, not the perimeter"), (2 * s, "count only two sides of the square"),
+                    (4 * (p // 2), "use half the strip's perimeter as the side"),
+                    (k * p - (k - 1) * s, "add up the strips and take away each cut only once")]
     sol = (f"A strip is the full side long and 1/{k} of it wide, so its perimeter is "
            f"side + side + 2 × (side ÷ {k}) = {2*k + 2} × (side ÷ {k}). "
            f"{p} ÷ {2*k+2} = {m}, so the side is {k} × {m} = {s} cm"
@@ -214,7 +254,8 @@ def strips_to_square(rng, harder):
                     check=value_check(choices, sides[0] if ask_side else 4 * sides[0]))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Together the two perimeters go around the square once and along the cut twice: that is 6 sides of the square.")
 def two_perimeters(rng, harder):
     """Square cut into two rectangles: from their perimeters back to the square."""
     s = rng.randint(6, 20) if harder else rng.randint(4, 10)
@@ -237,7 +278,15 @@ def two_perimeters(rng, harder):
            f"(2 more sides): {p1} + {p2} = {p1+p2} cm = 6 sides. Side = {p1+p2} ÷ 6 = {s} cm"
            + (f", perimeter 4 × {s} = {4*s} cm." if ask_perim else "."))
     tot = p1 + p2
-    mistakes = [tot, tot // 2, tot // 4, abs(p2 - p1), s, 4 * s, 2 * s, tot - s]
+    mistakes = [(tot, "add the two perimeters and stop"), (abs(p2 - p1), "take the difference of the two perimeters"),
+                (tot // 2, "halve the sum of the two perimeters")]
+    if ask_perim:
+        mistakes += [(tot - s, "take away the cut only once"), (s, "give the side, not the perimeter"),
+                     (tot - 4 * s, "give only the two cuts")]
+    else:
+        mistakes += [(4 * s, "give the perimeter, not the side")]
+        mistakes += [(tot // d, f"divide the sum by {d}, as if it were made of {d} sides")
+                     for d in (4, 5) if tot % d == 0]
     choices, ai = numeric_choices(ans, mistakes, rng, unit="cm", lo=1)
     fits = {S for S in range(1, p1 + p2) for W in range(1, S)
             if perimeter(rect_pts(0, 0, W, S)) == p1 and perimeter(rect_pts(W, 0, S - W, S)) == p2}

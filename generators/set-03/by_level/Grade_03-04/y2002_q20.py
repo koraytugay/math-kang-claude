@@ -21,7 +21,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "cube buildings"],
     "sticker": ("🏢", "Cube builder"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Robert", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -74,13 +74,14 @@ def _pyr_sum(layers):
 def _pyr_mistakes(layers):
     """Pyramid counts from typical errors."""
     total = sum(s * s * h for s, h in layers)
-    return [sum(s * h for s, h in layers),                 # counted only the front row of each layer
-            sum(s * s for s, h in layers),                 # ignored the heights
-            layers[0][0] ** 2 + sum(s * h for s, h in layers[1:]),  # only the front row above the base
-            total - layers[0][0] ** 2 + layers[0][0]]
+    return [(sum(s * h for s, h in layers), "count only the front row of each pyramid layer"),
+            (sum(s * s for s, h in layers), "count each pyramid layer once, even the tall ones"),
+            (layers[0][0] ** 2 + sum(s * h for s, h in layers[1:]), "count only the front row of the pyramid layers above the bottom"),
+            (total - layers[0][0] ** 2 + layers[0][0], "count only the front row of the pyramid's bottom layer")]
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count the cubes in one slice, the front, then multiply by how many slices there are going back.")
 def count_tunnel(rng, harder):
     """How many cubes is the tunnel made of?"""
     n, depth, cells, front = _tunnel(rng, harder)
@@ -92,14 +93,17 @@ def count_tunnel(rng, harder):
     after = "How many cubes did " + name + " use?"
     sol = (f"The front has {n} × {n} − {n-2} × {n-2} = {front} cubes. The tunnel is {depth} cubes long, "
            f"so {front} × {depth} = {total}.")
-    mistakes = [n * n * depth, front, front * (depth - 1), front * (depth + 1),
-                _visible(n, depth, front), n * 4 * depth]
+    mistakes = [(n * n * depth, "forget the hole"), (front, "count only the front"),
+                (front * (depth - 1), "count one slice too few"), (front * (depth + 1), "count one slice too many"),
+                (_visible(n, depth, front), "count only the cubes you can see"),
+                (n * 4 * depth, "count the corner cubes of each slice twice")]
     choices, ai = numeric_choices(total, mistakes, rng, lo=1)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(set(cells))))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count each building in slices or layers, the hidden cubes too, then compare the two totals.")
 def tunnel_to_pyramid(rng, harder):
     """The original: tunnel taken apart, pyramid built, how many cubes are left over?"""
     for _ in range(200):
@@ -120,13 +124,17 @@ def tunnel_to_pyramid(rng, harder):
     after = f"How many cubes from the tunnel were <b>not</b> used for the pyramid?"
     sol = (f"Tunnel: {front} cubes in the front, {depth} long: {front} × {depth} = {t}. "
            f"Pyramid: {_pyr_sum(layers)} = {p}. Left over: {t} − {p} = {ans}.")
-    mistakes = [t - m for m in _pyr_mistakes(layers)] + [ans + front, ans - front, p - front * (depth - 1)]
+    mistakes = [(t - m, why) for m, why in _pyr_mistakes(layers)] + [
+        (ans + front, "count one slice of the tunnel too many"), (ans - front, "count one slice of the tunnel too few"),
+        (t, "give all the cubes of the tunnel"), (p, "give the cubes of the pyramid"),
+        (n * n * depth - p, "forget the hole in the tunnel")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(set(cells)) - len(set(step_pyramid(layers)))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count layer by layer from the bottom: each layer is a full square, even the part you cannot see.")
 def count_pyramid(rng, harder):
     """Count a step pyramid - most of its cubes are hidden."""
     layers = _pyramid(rng, harder)
@@ -137,12 +145,15 @@ def count_pyramid(rng, harder):
             f"with no holes hidden inside.")
     after = "How many cubes are in the pyramid?"
     sol = (f"Count layer by layer, from the bottom: {_pyr_sum(layers)} = {total}.")
-    choices, ai = numeric_choices(total, _pyr_mistakes(layers) + [total - 1, total + layers[0][0]], rng, lo=1)
+    choices, ai = numeric_choices(total, _pyr_mistakes(layers) + [
+        (total - layers[0][0] ** 2 * layers[0][1], "forget the bottom layer"),
+        (total - layers[-1][0] ** 2 * layers[-1][1], "forget the top")], rng, lo=1)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(set(step_pyramid(layers)))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="The hole is a block of its own: count its front, then multiply by how far back it goes.")
 def fill_the_hole(rng, harder):
     """How many cubes are needed to fill the tunnel and make a solid block?"""
     n, depth, cells, front = _tunnel(rng, harder)
@@ -156,14 +167,17 @@ def fill_the_hole(rng, harder):
     after = "How many more cubes are needed?"
     sol = (f"The hole is {n-2} × {n-2} = {hole} cubes in the front and goes {depth} cubes back: "
            f"{hole} × {depth} = {ans}.")
-    mistakes = [hole, hole * (depth - 1), hole * (depth + 1), n * n * depth, front * depth,
-                (n - 2) * depth, n * n * depth - ans + hole]
+    mistakes = [(hole, "fill only the front of the hole"), (hole * (depth - 1), "count one slice too few"),
+                (hole * (depth + 1), "count one slice too many"), (n * n * depth, "count the whole block, not just the hole"),
+                (front * depth, "count the cubes of the tunnel instead of the hole"),
+                ((n - 2) * depth, "fill only one row of the hole")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, _box_volume(cells) - len(set(cells))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count each building in slices or layers, the hidden cubes too, then compare the two totals.")
 def not_enough(rng, harder):
     """Reverse: the pyramid needs more cubes than the tunnel has."""
     for _ in range(200):
@@ -184,13 +198,17 @@ def not_enough(rng, harder):
     after = "How many more cubes does " + name + " need?"
     sol = (f"Tunnel: {front} × {depth} = {t} cubes. Pyramid: {_pyr_sum(layers)} = {p}. "
            f"Missing: {p} − {t} = {ans}.")
-    mistakes = [m - t for m in _pyr_mistakes(layers)] + [ans + front, ans - front, p - front]
+    mistakes = [(m - t, why) for m, why in _pyr_mistakes(layers)] + [
+        (ans + front, "count one slice of the tunnel too few"), (ans - front, "count one slice of the tunnel too many"),
+        (p - front, "count only the front of the tunnel"), (p, "give the cubes of the pyramid"),
+        (p - n * n * depth, "forget the hole in the tunnel")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(set(step_pyramid(layers))) - len(set(cells))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Every slice of the tunnel has the same number of cubes, so count one slice and multiply by the slices you need.")
 def longer_tunnel(rng, harder):
     """The tunnel is made longer with the same front - how many cubes in total now?"""
     n, depth, cells, front = _tunnel(rng, harder)
@@ -208,9 +226,13 @@ def longer_tunnel(rng, harder):
     sol = (f"Each slice of the tunnel has {n} × {n} − {n-2} × {n-2} = {front} cubes. "
            + (f"{extra} new slices: {front} × {extra} = {ans}." if ask_more else
               f"{new} slices: {front} × {new} = {ans}."))
-    mistakes = ([n * n * extra, front * new, front * (extra + 1), front * (extra - 1), extra * n]
+    mistakes = ([(n * n * extra, "forget the hole"), (front * new, "give the whole long tunnel"),
+                 (front * (extra + 1), "count one slice too many"), (front * (extra - 1), "count one slice too few"),
+                 (front * depth, "give the old tunnel")]
                 if ask_more else
-                [n * n * new, front * depth, front * extra, front * depth + extra, front * (new + 1)])
+                [(n * n * new, "forget the hole"), (front * depth, "give the old tunnel"),
+                 (front * extra, "give only the new part"), (front * depth + extra, f"add {extra} cubes instead of {extra} slices"),
+                 (front * (new + 1), "count one slice too many"), (front * (new - 1), "count one slice too few")])
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     long_cells = len(set(tunnel(n, new)))
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,

@@ -21,7 +21,7 @@ META = {
     "topics": ["counting", "logic"],
     "keywords": ["seating arrangements", "counting orders"],
     "sticker": ("💺", "Seat shuffler"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["John", "Anna", "Ben", "Clara", "David", "Emma", "Felix", "Grace", "Hugo", "Iris"]
@@ -58,7 +58,8 @@ def count(things, places, ok=lambda arr: True):
     return sum(1 for arr in permutations(things, places) if ok(arr))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Fill the free chairs one at a time and multiply the choices; the friend who always sits in the same place gives no choice.")
 def fixed_seat(rng, harder):
     """The original: one friend always takes the same chair."""
     n = rng.choice([4, 5] if harder else [3, 4, 4])
@@ -71,14 +72,18 @@ def fixed_seat(rng, harder):
     after = "In how many different ways can the friends sit around the table?"
     sol = (f"{fixed}'s chair is fixed. The other {n - 1} friends fill the other chairs: "
            f"{_chain(n - 1)} = {ans} ways.")
-    mistakes = [_fact(n), n - 1, n, _fact(n) + 1, (n - 1) * (n - 1), 2 * (n - 1)]
+    mistakes = [(_fact(n), f"forget that {fixed} always sits on the same chair"),
+                (n - 1, "count the friends who can move instead of the ways"), (n, "count the chairs instead of the ways"),
+                ((n - 1) ** (n - 1), "forget that each chair can take only one friend"),
+                (sum(range(1, n)), "add the choices instead of multiplying them")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=table_pic(n, fixed[0]), after_figure=after,
                     choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(names, n, lambda arr: arr[0] == fixed)))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Fill the places one at a time: the choices go down by one each time, and you multiply them.")
 def photo_line(rng, harder):
     """Children stand in a row for a photo - all orders."""
     n = rng.choice([4] if harder else [3, 3, 4])
@@ -89,13 +94,16 @@ def photo_line(rng, harder):
     after = "How many different photos can they take?"
     sol = (f"{n} children can stand first, then {n - 1} are left for the second place, and so on: "
            f"{_chain(n)} = {ans}.")
-    mistakes = [n, n * n, n + (n - 1) + (n - 2), _fact(n - 1), 2 * n, ans + 1]
+    mistakes = [(n, "count the children instead of the orders"), (n ** n, "forget that each child can stand in only one place"),
+                (sum(range(1, n + 1)), "add the choices instead of multiplying them"), (_fact(n - 1), "forget the choices for the first place"),
+                (n * (n - 1), "stop after the first two places")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(names, n)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="The children at the ends have no choice, so only count the ways for the places in the middle.")
 def ends_fixed(rng, harder):
     """Two people have fixed places, the rest can swap."""
     n = rng.choice([5, 6] if harder else [4, 5])
@@ -106,13 +114,16 @@ def ends_fixed(rng, harder):
             f"bench. {a} always sits at the left end and {b} always sits at the right end.")
     after = "In how many different ways can the children sit on the bench?"
     sol = (f"Only the {n - 2} children in the middle can change places: {_chain(n - 2)} = {ans} ways.")
-    mistakes = [_fact(n), _fact(n - 1), n - 2, 2 * _fact(n - 2), n, (n - 2) * (n - 2)]
+    mistakes = [(_fact(n), "forget that two children always sit at the ends"), (_fact(n - 1), "fix only one of the two ends"),
+                (n - 2, "count the children in the middle instead of the ways"),
+                (2 * _fact(n - 2), "let the two children at the ends swap"), (sum(range(1, n - 1)), "add the choices instead of multiplying them")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(names, n, lambda arr: arr[0] == a and arr[-1] == b)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Each T-shirt can go with each pair of trousers, so multiply the numbers of choices, do not add them.")
 def outfits(rng, harder):
     """Multiply the choices: tops x bottoms (x shoes)."""
     name = rng.choice(NAMES)
@@ -128,13 +139,15 @@ def outfits(rng, harder):
     after = "How many different outfits can " + name + " make?"
     sol = (f"Each T-shirt goes with each pair of trousers" + (" and each pair of shoes" if s > 1 else "")
            + f": {t} × {b}" + (f" × {s}" if s > 1 else "") + f" = {ans}.")
-    mistakes = [t + b + s if s > 1 else t + b, t * b, t * b + s, t + b * s, ans + 1, ans * 2]
+    mistakes = [(t + b + s if s > 1 else t + b, "add the choices instead of multiplying them"), (t * b, "forget the shoes"), (t * b + s, "add the shoes instead of multiplying"),
+                (t + b * s, "multiply only the trousers and the shoes"), (t, "count only the T-shirts"), (b, "count only the trousers")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(list(product(range(t), range(b), range(s))))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Glue the two friends together as one block, count the orders, then remember they can swap inside the block.")
 def side_by_side(rng, harder):
     """Two friends want to sit next to each other in a row."""
     n = 5 if harder else 4
@@ -148,13 +161,18 @@ def side_by_side(rng, harder):
     sol = (f"Think of {a} and {b} as one block: the block and the other {n - 2} make {n - 1} things to "
            f"order, {_chain(n - 1)} = {_fact(n - 1)} ways. Inside the block {a} and {b} can swap, so "
            f"2 × {_fact(n - 1)} = {ans}.")
-    mistakes = [_fact(n - 1), _fact(n), _fact(n) - ans, n - 1, 2 * (n - 1), ans + 2]
+    mistakes = [(_fact(n - 1), f"forget that {a} and {b} can swap"), (_fact(n), f"forget that {a} and {b} must sit together"),
+                (_fact(n) - ans, f"count the ways {a} and {b} are <b>not</b> together"),
+                (n - 1, "count only the places where the two friends can sit"),
+                (2 * (n - 1), "count the places for the two friends, let them swap, and forget the others"),
+                (_fact(n - 2), "count only the orders of the other children")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(names, n, lambda arr: abs(arr.index(a) - arr.index(b)) == 1)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Paint the stripes one at a time: each stripe has one colour fewer to choose from, and you multiply the choices.")
 def stripes(rng, harder):
     """Colour three stripes of a flag, all different colours, from k colours."""
     k = rng.choice([5, 6] if harder else [3, 4, 4])
@@ -166,7 +184,10 @@ def stripes(rng, harder):
     after = "How many different flags can " + name + " paint?"
     sol = (f"Top stripe: {k} choices, middle: {k - 1}, bottom: {k - 2}. "
            f"{k} × {k - 1} × {k - 2} = {ans}.")
-    mistakes = [k * k * k, 3 * k, k + (k - 1) + (k - 2), k * (k - 1), _fact(k), ans // 6 if ans % 6 == 0 else -1]
+    mistakes = [(k * k * k, "forget that the stripes must be different colours"), (3 * k, "multiply the colours by the 3 stripes"),
+                (k + (k - 1) + (k - 2), "add the choices instead of multiplying them"), (k * (k - 1), "stop after two stripes"),
+                (_fact(k), "keep multiplying all the way down to 1"),
+                (ans // 6 if ans % 6 == 0 else -1, "count flags with the same colours in another order as one flag")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(cols, 3)))

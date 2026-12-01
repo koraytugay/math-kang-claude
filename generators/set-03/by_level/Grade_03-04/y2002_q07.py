@@ -14,6 +14,7 @@ exact token matching that the fake appears nowhere in the skyline.
 """
 import math
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, variant
 
 META = {
@@ -22,7 +23,7 @@ META = {
     "topics": ["spatial", "visual"],
     "keywords": ["matching pieces", "skyline"],
     "sticker": ("🏙️", "Skyline spotter"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 YMAX = 3          # highest level of the skyline (in units)
@@ -273,25 +274,30 @@ def _letters_question(rng, harder, want_real):
     else:
         ask = ask.replace("cannot", "<b>cannot</b>", 1)
         sol = f"All the other pieces can be found in the line, but this one cannot: {items[answer][1]}."
+    labels = {i: f"miss that {why}" if why else "miss where this piece is in the line"
+              for i, (_, why) in enumerate(items) if i != answer}
     return Question(text=intro, figure=draw(sky, s), after_figure=ask,
-                    choices=[f"piece {c}" for c in "ABCDE"], answer=answer,
+                    choices=Choices([f"piece {c}" for c in "ABCDE"], labels), answer=answer,
                     choice_figures=[draw(with_stubs(m), s) for m, _ in items], solution=sol,
                     check=lambda i: drawn_fits(items[i][0], sky) == want_real)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Slide each piece along the line and check every detail: up or down, pointed or round, how tall, and in which order.")
 def cannot_belong(rng, harder):
     """The original: four real pieces, one fake."""
     return _letters_question(rng, harder, want_real=False)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="The wrong pieces have just one small detail changed, so check every part of a piece against the line, not just the first shape.")
 def can_belong(rng, harder):
     """Reversed: four clever fakes, only one real piece."""
     return _letters_question(rng, harder, want_real=True)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Check the five pieces one by one against the line, each as carefully as the last, and only then count.")
 def how_many_fit(rng, harder):
     """Five numbered pieces - how many of them belong? Every piece must be checked."""
     n_real = rng.randint(1, 4)
@@ -326,8 +332,17 @@ def how_many_fit(rng, harder):
           "Not: " + "; ".join(wrong) + "."
     sky_fig = draw(sky, s)
     return Question(text=text, figure=_stack(sky_fig, f.drawing()), after_figure=after,
-                    choices=[str(c) for c in counts], answer=counts.index(n_real), solution=sol,
+                    choices=Choices([str(c) for c in counts], {i: _count_mistake(c - n_real) for i, c in enumerate(counts)
+                                                               if c != n_real}),
+                    answer=counts.index(n_real), solution=sol,
                     check=lambda i: counts[i] == sum(drawn_fits(m, sky) for m, _ in items))
+
+
+def _count_mistake(d):
+    """Counting d pieces too many (d > 0) or too few (d < 0)."""
+    if d > 0:
+        return "count a piece that does not fit" if d == 1 else f"count {d} pieces that do not fit"
+    return "miss a piece that fits" if d == -1 else f"miss {-d} pieces that fit"
 
 
 def _stack(top, bottom, gap=10):

@@ -19,7 +19,7 @@ META = {
     "topics": ["logic", "arithmetic", "balance"],
     "keywords": ["balance scales", "weights"],
     "sticker": ("⚖️", "Balance boss"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 # (small, big) object names: singular, plural
@@ -42,7 +42,8 @@ def n_of(k, names):
     return f"{k} {names[0] if k == 1 else names[1]}"
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Take the same things off both plates and the balance stays level; then look at what is left on each side.")
 def one_more_balances(rng, harder):
     """The original: adding r big items to the small side makes it level."""
     (sm, bg) = rng.choice(PAIRS)
@@ -62,15 +63,22 @@ def one_more_balances(rng, harder):
            f"{q} − {r} = {d} {bg[0] if d == 1 else bg[1]}"
            + (f". So one {bg[0]} = {a} {sm[1]}." if d == 1 else
               f". So one {bg[0]} = {a} ÷ {d} = {m} {sm[1]}."))
-    mistakes = [a, a // q if a % q == 0 else -1, a // (q + r) if a % (q + r) == 0 else -1,
-                a + r, m + 1, m - 1, q, a - r, 2 * m]
+    big = bg[0] if r == 1 else bg[1]
+    mistakes = [(a, f"use all {a} {sm[1]} for one {bg[0]}"),
+                (a // q if a % q == 0 else -1, f"share the {sm[1]} among the {q} {bg[1]} on the other plate"),
+                (a // (q + r) if a % (q + r) == 0 else -1, f"share the {sm[1]} among all {q + r} {bg[1]}"),
+                (a // r if a % r == 0 else -1, f"share the {sm[1]} among the {big} that were added"),
+                (a + r, f"add {r} to the {a} {sm[1]}"), (a - r, f"take {r} away from the {sm[1]}"),
+                (q, f"count the {bg[1]} on the other plate"),
+                (d, f"stop after taking the {big} off both plates"), (q + r, f"count all the {bg[1]}")]
     choices, ai = numeric_choices(m, mistakes, rng, unit=sm, lo=1)
     w = only(balance_weights([(["dot"] * a + ["ball"] * r, ["ball"] * q)], ["dot", "ball"], {"dot": 1}, 100))
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, w["ball"]))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Take away what both plates have in common, then share out what is left.")
 def both_sides(rng, harder):
     """Both kinds of object on both plates - remove what is common."""
     (sm, bg) = rng.choice(PAIRS)
@@ -94,15 +102,23 @@ def both_sides(rng, harder):
     sol = (f"Take {n_of(a2, bg)} and {n_of(b1, sm)} off both plates. Left: "
            f"{n_of(d, bg)} = {n_of(b2 - b1, sm)}"
            + (f"." if d == 1 else f", so one {bg[0]} = {b2 - b1} ÷ {d} = {m}."))
-    mistakes = [b2, b2 - b1, b1 + b2, m + 1, (b2 - b1) // a1 if (b2 - b1) % a1 == 0 else -1,
-                b2 // a1 if b2 % a1 == 0 else -1, m * 2, m - 1]
+    ex = lambda top, bot: top // bot if top % bot == 0 else -1     # an exact share, or nothing
+    mistakes = [(b2, f"forget to take {n_of(b1, sm)} off both plates"),
+                (b2 - b1, f"stop before sharing among the {d} {bg[1]} that are left"),
+                (b1 + b2, f"add the {sm[1]} of both plates"),
+                (ex(b2 - b1, a1), f"share among all {a1} {bg[1]} instead of the {d} that {'is' if d == 1 else 'are'} left"),
+                (ex(b2, a1), f"share all {b2} {sm[1]} among the {a1} {bg[1]}"),
+                (ex(b2 - b1, a1 + a2), f"share among the {bg[1]} of both plates"),
+                (ex(b1 + b2, d), f"add the {sm[1]} of both plates instead of taking them away"),
+                (d, f"count the {bg[1]} that are left")]
     choices, ai = numeric_choices(m, mistakes, rng, unit=sm, lo=1)
     w = only(balance_weights([(L, R)], ["dot", "ball"], {"dot": 1}, 100))
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, w["ball"]))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Swap step by step: first each big one for middle ones, then each middle one for small ones.")
 def chain(rng, harder):
     """Two balances: big = n medium, medium = k small. Swap twice."""
     big, med, sml = rng.choice(TRIPLES)
@@ -118,7 +134,10 @@ def chain(rng, harder):
     ans = c * n * k
     sol = (f"One {big[0]} = {n} {med[1]} = {n} × {k} = {n*k} {sml[1]}"
            + (f"; {c} {big[1]} = {c} × {n*k} = {ans} {sml[1]}." if c > 1 else "."))
-    mistakes = [n + k, c * (n + k), c * n, c * k, n * k, ans + c, n * k + 1]
+    mistakes = [(c * (n + k), f"add {n} and {k} instead of multiplying"),
+                (c * n, f"stop at the {med[1]}"), (c * k, f"swap each {big[0]} straight for {k} {sml[1]}"),
+                (n * k, f"work out one {big[0]} and forget there are {c}"),
+                (c + n + k, "add all the numbers in the question"), (c * n * k + c * n, f"count the {med[1]} too")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     w = only(balance_weights([(["ball"], ["box"] * n), (["box"], ["dot"] * k)], ["dot", "box", "ball"],
                              {"dot": 1}, 20))
@@ -126,7 +145,8 @@ def chain(rng, harder):
                     solution=sol, check=value_check(choices, c * w["ball"]))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Swap every big one for small ones first, so all the weight is in small ones, then divide.")
 def grams(rng, harder):
     """From a balance fact to real weights."""
     (sm, bg) = rng.choice(PAIRS[:3])
@@ -145,16 +165,26 @@ def grams(rng, harder):
     sol = (f"Swap each {bg[0]} for {k} {sm[1]}: {a} × {k} + {b} = {units} {sm[1]} weigh {W} g. "
            f"One {sm[0]}: {W} ÷ {units} = {w} g"
            + (f"; one {bg[0]}: {k} × {w} = {k*w} g." if ask_big else "."))
-    wrong = [W // (a + b) if W % (a + b) == 0 else -1, (k * w) if not ask_big else w,
-             w * (k - 1) if ask_big else w * 2, w * (k + 1) if ask_big else w // 2 if w % 2 == 0 else -1,
-             W - k * w, W // 2 if ask_big else -1]
+    ex = lambda top, bot: top // bot if top % bot == 0 else -1     # an exact share, or nothing
+    wrong = [(ex(W, a + b), f"share the {W} g among all {a + b} fruits as if they weighed the same"),
+             (W, "give the weight of everything together"),
+             (ex(W, b), f"share the {W} g among the {sm[1]} only"), (units, f"give the number of {sm[1]}, not the weight")]
+    if ask_big:
+        wrong += [(w, f"give the weight of one {sm[0]}"), (ex(W, a), f"give all the weight to the {bg[1]}"),
+                  (k * ex(W, a * k + b + k), f"swap the {bg[1]} for {k + 1} {sm[1]} each instead of {k}"),
+                  (k * ex(W, a * k + b - k), f"swap the {bg[1]} for {k - 1} {sm[1]} each instead of {k}")]
+    else:
+        wrong += [(k * w, f"give the weight of one {bg[0]}"), (ex(W, a * k), f"forget to count the {n_of(b, sm)}"),
+                  (ex(W, k + b), f"swap only one {bg[0]} for {sm[1]}"),
+                  (ex(W, a + b * k), f"swap the wrong fruit: each {sm[0]} for {k} {bg[1]}")]
     choices, ai = numeric_choices(ans, wrong, rng, unit="g", lo=10, step=25 if w % 25 == 0 else 5)
     small = only(g for g in range(1, W + 1) if a * (k * g) + b * g == W)
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, k * small if ask_big else small))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Swap each big one for small ones to find what the left plate is worth, then see how many the right plate is missing.")
 def what_to_add(rng, harder):
     """Second balance is missing some small items - how many to add?"""
     (sm, bg) = rng.choice(PAIRS)
@@ -173,7 +203,13 @@ def what_to_add(rng, harder):
     sol = (f"One {bg[0]} = {k} {sm[1]}, so the left plate is worth {a} × {k}"
            + (f" + {b}" if b else "") + f" = {a*k + b} {sm[1]}. "
            f"The right plate has {c}, so add {a*k + b} − {c} = {ans}.")
-    mistakes = [a * k + b, a * k - c, a + b - c, a * k + b + c, ans + k, k - c]
+    mistakes = [(a * k + b, f"forget the {n_of(c, sm)} already on the right"),
+                (a * k - c, f"forget the {n_of(b, sm)} on the left"),
+                (a + b - c, f"count each {bg[0]} as one {sm[0]}"),
+                (a * k + b + c, f"add the {sm[1]} on the right instead of taking them away"),
+                (a * k - b - c, f"take the {sm[1]} on the left away instead of adding them"),
+                ((a + 1) * k + b - c, f"count one {bg[0]} too many"),
+                (a * k, f"give only what the {bg[1]} are worth"), (a + b, f"count every fruit on the left as one {sm[0]}")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     big = only(balance_weights([(["ball"], ["dot"] * k)], ["dot", "ball"], {"dot": 1}, 20))["ball"]
     add = only(x for x in range(0, 100) if a * big + b == c + x)

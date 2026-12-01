@@ -19,6 +19,7 @@ import math
 from reportlab.lib import colors
 
 from kangaroo import Fig, Question, variant
+from kangaroo.choices import Choices
 from kangaroo.figures import LIGHT, row
 
 META = {
@@ -27,7 +28,7 @@ META = {
     "topics": ["spatial", "visual"],
     "keywords": ["missing square", "picture puzzle"],
     "sticker": ("🖼️", "Picture fixer"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 CELL = 32          # points per square, in the picture and in the options
@@ -347,11 +348,23 @@ def _missing_square(rng, harder, turned_only):
     raise RuntimeError("no picture found")
 
 
+MISTAKE = {"turned": "miss that the square is turned", "upside down": "miss that the square is upside down",
+           "from another place": "pick a square from another part of the picture",
+           "a line is missing": "miss that one of the lines is not there"}
+
+
+def _mistake(why):
+    """What the child missed when picking a wrong square made in this way."""
+    return "miss that the square is flipped over" if why.startswith("mirrored") else MISTAKE[why]
+
+
 def _question(rng, harder, turned_only):
     C, R, curves, gap, true, e_true, wrong = _missing_square(rng, harder, turned_only)
     opts = [s for _, s in wrong] + [true]
     rng.shuffle(opts)
     k = opts.index(true)
+    why = {id(s): w for w, s in wrong}
+    choices = Choices([f"square {c}" for c in "ABCDE"], {i: _mistake(why[id(o)]) for i, o in enumerate(opts) if i != k})
     if turned_only:
         text = ("One square was cut out of this picture. Here it is five times, turned in different ways "
                 "(and sometimes flipped over).")
@@ -364,19 +377,21 @@ def _question(rng, harder, turned_only):
            + (" without being turned." if not turned_only else " in this position.")
            + " The others don't fit: " + _why(wrong) + ".")
     return Question(text=text, figure=picture_pic(curves, C, R, blanks=[gap]), after_figure=after,
-                    choices=[f"square {c}" for c in "ABCDE"], answer=k,
+                    choices=choices, answer=k,
                     choice_figures=[tile_pic(o) for o in opts], solution=sol,
                     check=lambda i: same_edges(drawn_edges(opts[i]), picture_edges(curves, gap)))
 
 
 # ---------------------------------------------------------------- variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Look where the lines touch each edge of the gap: the right square has its lines at exactly those places, without being turned.")
 def missing_square(rng, harder):
     """The original: the gap's square among squares from elsewhere, turned ones, one with a line missing."""
     return _question(rng, harder, turned_only=False)
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Find each square in the picture by where its lines touch its edges; a square that is only right when turned or flipped is not a piece.")
 def not_a_piece(rng, harder):
     """The whole picture is shown; four squares are pieces of it, one is not."""
     C, R, n = _size(harder)
@@ -407,19 +422,23 @@ def not_a_piece(rng, harder):
     sol = (f"Find each square in the picture by the places where its lines reach the edges. Squares "
            f"{', '.join('ABCDE'[i] for i in range(5) if i != k)} can be found; square {'ABCDE'[k]} is a piece "
            f"{fake[0][0]}, so it is not in the picture like that.")
+    real_piece = "miss where this square is in the picture"
     return Question(text=text, figure=picture_pic(curves, C, R), after_figure=after,
-                    choices=[f"square {c}" for c in "ABCDE"], answer=k,
+                    choices=Choices([f"square {c}" for c in "ABCDE"], {i: real_piece for i in range(5) if i != k}),
+                    answer=k,
                     choice_figures=[tile_pic(o) for o in opts], solution=sol,
                     check=lambda i: not any(same_edges(drawn_edges(opts[i]), e) for e in everywhere))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Check the gap side by side: on every side the lines of the square must touch at the same places as the picture's lines.")
 def turned_square(rng, harder):
     """All five options are the right square, turned or flipped: only one way fits."""
     return _question(rng, harder, turned_only=True)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Compare all four sides, not just one: the lines must match the gap on the top, the bottom, the left and the right.")
 def which_gap(rng, harder):
     """Five squares are missing (A-E); into which gap does this square fit?"""
     C, R, n = (6, 4, 4) if harder else (5, 4, 3)
@@ -454,6 +473,13 @@ def which_gap(rng, harder):
     after = "Which gap does it fit into?"
     sol = (f"The square has {describe(drawn_edges(piece))}. Only gap {names[gaps[k]]} has lines reaching "
            f"it at exactly those places.")
-    return Question(text=text, figure=fig, after_figure=after, choices=[f"gap {c}" for c in "ABCDE"],
+    have = drawn_edges(piece)
+
+    def skipped(i):   # the sides of gap i whose lines do not match the square
+        d = [s for s in ("top", "right", "bottom", "left") if not same_edges(
+            {t: have[t] if t == s else [] for t in SIDES}, {t: edges[i][t] if t == s else [] for t in SIDES})]
+        return f"forget to check the {' and '.join(d[:2])} side{'s' if len(d) > 1 else ''}"
+    choices = Choices([f"gap {c}" for c in "ABCDE"], {i: skipped(i) for i in range(5) if i != k})
+    return Question(text=text, figure=fig, after_figure=after, choices=choices,
                     answer=k, solution=sol,
                     check=lambda i: same_edges(drawn_edges(piece), picture_edges(curves, gaps[i])))

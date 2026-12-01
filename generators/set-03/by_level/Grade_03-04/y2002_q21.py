@@ -12,8 +12,9 @@ impossible because every combination has been tried.
 """
 from fractions import Fraction
 from functools import lru_cache
-from itertools import combinations
+from itertools import combinations, permutations
 
+from kangaroo.choices import Choices
 from kangaroo import Question, numeric_choices, text_choices, value_check, variant
 from kangaroo.choices import number_in
 from kangaroo.solve import expression_values
@@ -24,7 +25,7 @@ META = {
     "topics": ["arithmetic", "logic"],
     "keywords": ["make a target number", "card calculations"],
     "sticker": ("🎲", "Number maker"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Alex", "Martha", "Fred", "Mia", "Leo", "Sara", "Tom", "Nina", "Omar", "Lily"]
@@ -123,12 +124,36 @@ def _no_way(cards, t):
     return f"with {cards_str(cards)} nothing gives {t} (the closest are {near})"
 
 
-def _sorted_choices(correct, wrong, rng):
+def _sorted_choices(correct, wrong, rng, why=lambda v: ""):
     vals = sorted(set(wrong[:4]) | {correct}, reverse=rng.random() < 0.5)
-    return [str(v) for v in vals], vals.index(correct)
+    return Choices([str(v) for v in vals], {i: why(v) for i, v in enumerate(vals) if v != correct and why(v)}), vals.index(correct)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+def _slip(cards, t):
+    """How t comes out of the cards by a slip (a card left out, two cards put side by side), or ""."""
+    for c in sorted(set(cards)):
+        rest = list(cards)
+        rest.remove(c)
+        if len(rest) > 1 and t in reach(rest):
+            return f"leave out the {c}"
+    for x, y in permutations(cards, 2):
+        rest = list(cards)
+        rest.remove(x)
+        rest.remove(y)
+        if (10 * x + y == t and not rest) or (rest and t in reach(rest + [10 * x + y])):
+            return f"put the {x} and the {y} side by side as {10 * x + y}"
+    return ""
+
+
+def _labelled_first(rng, values, why, n=4):
+    """n of the values, the ones with a mistake label first."""
+    good = [v for v in values if why(v)]
+    rest = [v for v in values if not why(v)]
+    return rng.sample(good, min(n, len(good))) + rng.sample(rest, max(0, n - len(good)))
+
+
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="For each hand, try multiplying too, not only adding, and only say someone cannot when you have tried every way.")
 def who_cannot(rng, harder):
     """The original: three children share the cards 1-9; who cannot reach the target?"""
     for _ in range(500):
@@ -160,6 +185,11 @@ def who_cannot(rng, harder):
     sol = ". ".join(s for s in (can, cannot) if s) + "."
     stuck = {names[i] for i, h in enumerate(hands) if t not in expression_values(h)}
     meaning = {n: {n} for n in names} | {all_opt: set(), pair_opt: {names[pair[0]], names[pair[1]]}}
+    def why(m):
+        if m - stuck:
+            return f"miss {min(m - stuck)}'s way to get {t}"
+        return "think everyone can get " + str(t) if not m else f"miss that {min(stuck - m)} cannot get {t} either"
+    choices = Choices(choices, {i: why(meaning[c]) for i, c in enumerate(choices) if c != correct})
     return Question(text=text, after_figure=after, choices=choices, answer=choices.index(correct),
                     solution=sol, check=lambda i: meaning[choices[i]] == stuck)
 
@@ -169,7 +199,8 @@ def _hand(rng, harder):
     return sorted(rng.sample(range(1, 10), n))
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Use every card exactly once and try × as well as +; a number made with fewer cards does not count.")
 def which_can(rng, harder):
     """Which of these numbers can she make? (Only one can be made.)"""
     for _ in range(500):
@@ -185,8 +216,8 @@ def which_can(rng, harder):
     else:
         raise RuntimeError("no hand found")
     name = rng.choice(NAMES)
-    wrong = rng.sample(near, 4)
-    choices, ai = _sorted_choices(v, wrong, rng)
+    wrong = _labelled_first(rng, near, lambda u: _slip(cards, u))
+    choices, ai = _sorted_choices(v, wrong, rng, lambda u: _slip(cards, u) or f"miss that {u} cannot be made with all the cards")
     text = (f"{name} has the cards {cards_str(cards)}. {name} must use every card exactly once, "
             f"with +, −, ×, ÷ and brackets.")
     after = f"Which of these numbers can {name} get?"
@@ -195,7 +226,8 @@ def which_can(rng, harder):
                     check=lambda i: number_in(choices[i]) in expression_values(cards))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Try to build each number with all the cards, using × as well as +; only a number that no way gives is impossible.")
 def which_cannot(rng, harder):
     """Four of the numbers can be made, one cannot."""
     for _ in range(500):
@@ -213,7 +245,7 @@ def which_cannot(rng, harder):
         raise RuntimeError("no hand found")
     name = rng.choice(NAMES)
     wrong = rng.sample(near, 4)
-    choices, ai = _sorted_choices(u, wrong, rng)
+    choices, ai = _sorted_choices(u, wrong, rng, lambda v: "miss that this number can be made")
     text = (f"{name} has the cards {cards_str(cards)}. {name} must use every card exactly once, "
             f"with +, −, ×, ÷ and brackets.")
     after = f"Which number can {name} <b>not</b> get?"
@@ -222,7 +254,8 @@ def which_cannot(rng, harder):
                     check=lambda i: number_in(choices[i]) not in expression_values(cards))
 
 
-@variant(difficulty=2, rungs=("harder", "harder"))
+@variant(difficulty=2, rungs=("harder", "harder"),
+         key_idea="Try each digit with the two known cards in turn, using × as well as + and −, until one makes the number.")
 def hidden_card(rng, harder):
     """Two cards are known; which card must the third one be to reach the target?"""
     for _ in range(500):
@@ -237,8 +270,8 @@ def hidden_card(rng, harder):
         raise RuntimeError("no hand found")
     name = rng.choice(NAMES)
     c = rng.choice(ok)
-    wrong = rng.sample(bad, 4)
-    choices, ai = _sorted_choices(c, wrong, rng)
+    wrong = _labelled_first(rng, bad, lambda d: _slip([a, b, d], t))
+    choices, ai = _sorted_choices(c, wrong, rng, lambda d: _slip([a, b, d], t) or f"miss that the {d} cannot make {t} with {a} and {b}")
     text = (f"{name} has three cards with different digits. Two of them are {a} and {b}; the third "
             f"is face down. Using each card exactly once, with +, −, ×, ÷ and brackets, "
             f"{name} gets {t}.")
@@ -248,7 +281,8 @@ def hidden_card(rng, harder):
                     check=lambda i: t in expression_values([a, b, number_in(choices[i])]))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Multiplying by 1 changes nothing, so think about where the 1 helps most before you multiply.")
 def biggest(rng, harder):
     """Largest result - the twist: with a 1, adding it beats multiplying by it."""
     n = 4 if harder else 3
@@ -264,7 +298,9 @@ def biggest(rng, harder):
     after = f"What is the biggest number {name} can get?"
     sol = (f"{expr(cards, best)} = {best}. Multiplying by 1 changes nothing, so it is better to "
            f"add the 1 to the smallest other card first.")
-    mistakes = [prod, prod + 1, sum(cards), prod - 1, (rest[-1] + 1) * prod // rest[-1]]
+    mistakes = [(prod, "multiply all the cards, the 1 too"), (prod + 1, "multiply the other cards and add the 1 at the end"),
+                (sum(cards), "add all the cards"), (prod - 1, "multiply the other cards and take away the 1"),
+                ((rest[-1] + 1) * prod // rest[-1], f"add the 1 to the biggest card, the {rest[-1]}, instead of the smallest")]
     choices, ai = numeric_choices(best, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, max(expression_values(cards))))

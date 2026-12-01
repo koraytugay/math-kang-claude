@@ -51,7 +51,11 @@ def numeric_choices(correct: int, mistakes: list[int], rng: random.Random,
     below_avail = correct - lo                # how many distinct integers fit below
     pos = rng.randint(0, 4)                   # number of options smaller than the answer
     pos = min(pos, below_avail)
-    below = [m for m in mistakes if m < correct][:pos]
+    # Prefer real mistakes over filler numbers: keep pos where the given mistakes can fill both sides.
+    n_below = sum(m < correct for m in mistakes)
+    if 4 - (len(mistakes) - n_below) <= n_below:
+        pos = max(4 - (len(mistakes) - n_below), min(pos, n_below))
+    below =[m for m in mistakes if m < correct][:pos]
     above = [m for m in mistakes if m > correct][:4 - pos]
     spread = max(2, abs(correct) // (4 * step))
     tries = 0

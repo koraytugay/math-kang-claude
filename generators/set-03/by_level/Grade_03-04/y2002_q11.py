@@ -16,6 +16,7 @@ NO way to get 4 consecutive sums with runs of neighbours, but exactly one for
 from functools import lru_cache
 from itertools import combinations
 
+from kangaroo.choices import Choices
 from kangaroo import Question, numeric_choices, text_choices, value_check, variant
 from kangaroo.choices import number_in
 from kangaroo.solve import only
@@ -27,7 +28,7 @@ META = {
     "topics": ["arithmetic", "logic", "spatial"],
     "keywords": ["clock sums", "numbers around a circle"],
     "sticker": ("🕐", "Clock adder"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 CLOCK = [12] + list(range(1, 12))
@@ -96,8 +97,15 @@ def piece_sums(nums, cuts):
     return {x: sums[_piece_of(cuts, j)] for j, x in enumerate(nums)}
 
 
+def _and(xs):
+    """1, 2 and 3"""
+    xs = [str(x) for x in xs]
+    return ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Add up every piece before you compare: a piece with one big number is not always the piece with the biggest sum.")
 def biggest_piece(rng, harder):
     """Cracks are drawn - add up each piece and compare."""
     for _ in range(500):
@@ -121,6 +129,16 @@ def biggest_piece(rng, harder):
     sol = f"The sums are: {detail}."
     ps_of = piece_sums(nums, cuts)
     best = (max if want_big else min)(ps_of.values())
+    most = max(len(p) for p in ps) if want_big else min(len(p) for p in ps)
+    top = (max if want_big else min)(nums)
+
+    def why(p):   # what makes a wrong piece look right
+        if top in p:
+            return f"pick the piece with the {'biggest' if want_big else 'smallest'} number, not the {'biggest' if want_big else 'smallest'} sum"
+        if len(p) == most:
+            return f"pick the piece with the {'most' if want_big else 'fewest'} numbers"
+        return "guess by looking instead of adding up every piece"
+    choices = Choices(choices, {k: why(ps[i]) for k, i in enumerate(order) if i != target})
     return Question(text=text, figure=fig, after_figure=after, choices=choices,
                     answer=order.index(target), solution=sol,
                     check=lambda i: ps_of[number_in(choices[i])] == best)
@@ -152,7 +170,8 @@ def _find_unique(rng, harder):
     return nums, intro, k, cond, cuts
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Add up all the numbers first: the total tells you what the piece sums must be, before you look at any picture.")
 def which_picture(rng, harder):
     """The original: five cracked wheels, only one has consecutive (or equal) sums."""
     nums, intro, k, cond, good = _find_unique(rng, harder)
@@ -178,12 +197,15 @@ def which_picture(rng, harder):
            + " + ".join(map(str, sums)) + f" = {total}. Only this picture gives "
            + ", ".join(map(str, sums)) + ".")
     ok = lambda c: (consecutive if cond == "consecutive" else equal)(run_sums(nums, c))
-    return Question(text=text, after_figure=after, choices=[f"picture {c}" for c in "ABCDE"],
+    adds = lambda c: f"miss that its pieces add up to {_and(sorted(map(sum, pieces(nums, c))))}"
+    choices = Choices([f"picture {c}" for c in "ABCDE"], {i: adds(c) for i, c in enumerate(cutsets) if c != good})
+    return Question(text=text, after_figure=after, choices=choices,
                     answer=cutsets.index(good), choice_figures=figs, solution=sol,
                     check=lambda i: ok(cutsets[i]))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Add up all the numbers first, then look for numbers in a row that share out that total.")
 def largest_sum(rng, harder):
     """No cracks drawn: work out the sums from the total alone."""
     while True:
@@ -207,7 +229,16 @@ def largest_sum(rng, harder):
     sol = (f"All the numbers add up to {total}. {words[k].capitalize()} consecutive numbers that add up to "
            f"{total}: " + " + ".join(str(a + i) for i in range(k)) + f" = {total}. "
            f"The {'smallest' if ask_small else 'largest'} is {ans}.")
-    mistakes = [total // k, a + k, a - 1, a + k - 2, a + 1, total // (k + 1), a if not ask_small else a + k - 1]
+    ex = lambda top, bot: top // bot if bot > 0 and top % bot == 0 else -1     # an exact share, or nothing
+    mistakes = [(ex(total, k), f"divide {total} by {k} and stop"),
+                (ex(total - (k + 1) * k // 2, k + 1) + (0 if ask_small else k), f"split it into {k + 1} pieces instead of {k}"),
+                (ex(total - (k - 1) * (k - 2) // 2, k - 1) + (0 if ask_small else k - 2), f"split it into {k - 1} pieces instead of {k}")]
+    if ask_small:
+        mistakes += [(a + k - 1, "give the largest sum"), (a + 1, "give the second-smallest sum"),
+                     (total - a, "give the sum of all the other pieces")]
+    else:
+        mistakes += [(a, "give the smallest sum"), (a + k, "go one number too far"), (a + k - 2, "give the second-largest sum"),
+                     (total - a - k + 1, "give the sum of all the other pieces")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     # every cracking into k runs whose sums are consecutive must give the same smallest/largest sum
     ends = {(min if ask_small else max)(run_sums(nums, c)) for c in all_cuts(nums, k)
@@ -216,7 +247,8 @@ def largest_sum(rng, harder):
                     solution=sol, check=value_check(choices, only(ends)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Each piece must have half of the total, so add neighbours one by one until you reach exactly half.")
 def straight_crack(rng, harder):
     """One straight crack makes two pieces with equal sums - where does it go?"""
     nums, intro, good = rng.choice(_unique_halves(harder))
@@ -232,7 +264,8 @@ def straight_crack(rng, harder):
                 wrong.add(c)
     wrong = sorted(wrong)
     rng.shuffle(wrong)
-    choices, ai = text_choices(name(good), [name(c) for c in wrong[:8]], rng)
+    choices, ai = text_choices(name(good), [(name(c), f"miss that the two pieces add up to {_and(sorted(map(sum, pieces(nums, c))))}")
+                                            for c in wrong[:8]], rng)
     crack = {name(c): c for c in wrong + [good]}
     fig = number_wheel(nums, (), scale=9)
     total = sum(nums)
@@ -246,7 +279,8 @@ def straight_crack(rng, harder):
                     solution=sol, check=lambda i: sum(nums[crack[choices[i]][0]:crack[choices[i]][1]]) * 2 == total)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Each piece must have half of the total: start at every number in turn and add its neighbours until you reach half.")
 def count_ways(rng, harder):
     """Odd wheels: how many straight cracks give two equal halves?"""
     for _ in range(2000):
@@ -268,5 +302,8 @@ def count_ways(rng, harder):
     counts.remove(rng.choice(counts))
     counts = sorted(counts + [ans])
     ways = sum(1 for i in range(n) for j in range(i + 1, n) if 2 * sum(nums[i:j]) == sum(nums))
-    return Question(text=text, figure=fig, after_figure=after, choices=[str(c) for c in counts],
+    miss = lambda d: (("count a crack that does not work" if d == 1 else f"count {d} cracks that do not work") if d > 0
+                      else "miss a crack that works" if d == -1 else f"miss {-d} cracks that work")
+    return Question(text=text, figure=fig, after_figure=after,
+                    choices=Choices([str(c) for c in counts], {i: miss(c - ans) for i, c in enumerate(counts) if c != ans}),
                     answer=counts.index(ans), solution=sol, check=value_check([str(c) for c in counts], ways))

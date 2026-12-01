@@ -20,7 +20,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "hidden cubes inside"],
     "sticker": ("🎁", "Hidden cube hunter"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Chris", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -47,7 +47,8 @@ def _dims_text(a, b, c):
     return f"{a} cubes long, {b} cubes deep and {c} cubes tall"
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="The inside is a smaller box: take one cube off at both ends of every length, so each length drops by 2.")
 def blue_inside(rng, harder):
     """The original."""
     a, b, c = _dims(rng, harder)
@@ -58,15 +59,19 @@ def blue_inside(rng, harder):
             f"cubes inside are blue.")
     after = f"How many blue cubes did {name} use?"
     sol = (f"Take away one layer on every side: the inside is {a - 2} × {b - 2} × {c - 2} = {ans}.")
-    mistakes = [(a - 1) * (b - 1) * (c - 1), a * b * c - ans, (a - 2) * (b - 2), (a - 2) * (c - 2),
-                (b - 2) * (c - 2), a * b * c - a * b * 2, ans * 2]
+    mistakes = [((a - 1) * (b - 1) * (c - 1), "take away only 1 from each length"),
+                (a * b * c - ans, "count the red cubes instead of the blue ones"),
+                ((a - 2) * (b - 2), "count only one layer of the inside"), ((a - 2) * (c - 2), "count only one layer of the inside"), ((b - 2) * (c - 2), "count only one layer of the inside"),
+                (a * b * c - a * b * 2, "take away only the top and bottom layers"), (a * b * c, "count all the cubes"),
+                ((a - 2) + (b - 2) + (c - 2), "add the inside lengths instead of multiplying them")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, buried(box(a, b, c))))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count all the cubes, then take away the blue box inside, whose lengths are each 2 shorter.")
 def red_outside(rng, harder):
     """How many red cubes are on the outside?"""
     a, b, c = _dims(rng, harder)
@@ -80,15 +85,19 @@ def red_outside(rng, harder):
     after = f"How many red cubes did {name} use?"
     sol = (f"All cubes: {a} × {b} × {c} = {total}. Blue inside: {a - 2} × {b - 2} × {c - 2} = {inner}. "
            f"Red: {total} − {inner} = {ans}.")
-    mistakes = [2 * (a * b + b * c + a * c), total - (a - 1) * (b - 1) * (c - 1), total, inner,
-                a * c + b * c + a * b, ans - 8]
+    mistakes = [(2 * (a * b + b * c + a * c), "count the squares on all six faces, so edge cubes count more than once"),
+                (total - (a - 1) * (b - 1) * (c - 1), "take away only 1 from each length for the inside"),
+                (total, "count all the cubes"), (inner, "count the blue cubes instead of the red ones"),
+                (a * c + b * c + a * b, "count the squares on only three faces"),
+                (a * b + b * c + a * c - a - b - c + 1, "count only the cubes you can see")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, len(box(a, b, c)) - buried(box(a, b, c))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Sort the small cubes by where they sit: the corners, the edges, the middle of the faces, and the inside.")
 def painted(rng, harder):
     """A big cube is dipped in paint and cut up: how many small cubes have k painted faces?"""
     n = rng.choice([4, 5] if harder else [3, 4])
@@ -107,14 +116,24 @@ def painted(rng, harder):
     after = f"How many small cubes have {what}?"
     tail = {0: f": {n - 2} × {n - 2} × {n - 2} = {ans}.", 1: f" = {ans}.", 2: f" = {ans}.", 3: "."}[k]
     sol = where[0].upper() + where[1:] + tail
-    mistakes = [v for kk, v in counts.items() if kk != k] + [ans + 4, 4 * (n - 2), 6 * (n - 2)]
+    other = {0: "count the cubes with no paint", 1: "count the cubes with one painted face",
+             2: "count the cubes with two painted faces", 3: "count the corner cubes"}
+    mistakes = [(v, other[kk]) for kk, v in counts.items() if kk != k] + {
+        0: [((n - 2) ** 2, "count only one layer of the inside"), ((n - 1) ** 3, "take away only 1 from each length"),
+            (n ** 3 - 8, "take away only the corner cubes")],
+        1: [(6 * (n - 2), "count only one row in the middle of each face"), ((n - 2) ** 2, "count the middle of only one face"),
+            (6 * n * n, "count every square on the outside")],
+        2: [(4 * (n - 2), "count only 4 of the 12 edges"), (6 * (n - 2), "count only 6 of the 12 edges"), (12 * n, "count the corners on the edges too"),
+            (12 * (n - 1), "take only one corner off each edge")],
+        3: [(4, "count only the top corners"), (12, "count the edges instead of the corners"), (6, "count one corner for each face")]}[k]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, figure=_pic(n, n, n), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, sum(exposed_faces(q, box(n, n, n)) == k for q in box(n, n, n))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="The blue inside is 2 shorter in every direction: find how many blue layers there are, then add the red ones at both ends.")
 def how_deep(rng, harder):
     """Reverse: the number of blue cubes is known - how deep is the brick?"""
     a = rng.randint(4, 7 if harder else 6)
@@ -129,13 +148,17 @@ def how_deep(rng, harder):
     sol = (f"The blue inside is {a - 2} long and {c - 2} tall, so one layer of it has "
            f"{a - 2} × {c - 2} = {(a - 2) * (c - 2)} cubes. {inner} ÷ {(a - 2) * (c - 2)} = {b - 2} "
            f"layer{'' if b - 2 == 1 else 's'} of blue, plus the red front and back: {b}.")
-    mistakes = [b - 2, b - 1, b + 1, inner // (a * c) if inner % (a * c) == 0 else -1, b + 2]
+    lay = (a - 2) * (c - 2)
+    mistakes = [(b - 2, "give only the blue layers"), (b - 1, "add only one red layer"),
+                (inner // (a * c) if inner % (a * c) == 0 else -1, "divide by a whole layer of the brick, not the blue part"),
+                (lay, "give the size of one blue layer"), (inner, "give the number of blue cubes")]
     choices, ai = numeric_choices(b, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, only(d for d in range(1, 30) if buried(box(a, d, c)) == inner)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="With two red layers on every side, each length loses 2 cubes at each end, so it drops by 4.")
 def thick_wall(rng, harder):
     """Twist: the red outside is two cubes thick."""
     lo, hi = (6, 8) if harder else (6, 7)
@@ -150,8 +173,10 @@ def thick_wall(rng, harder):
     after = "How many blue cubes are there?"
     sol = (f"Each length loses two red cubes at each end, so it drops by 4: "
            f"{a - 4} × {b - 4} × {c - 4} = {ans}.")
-    mistakes = [(a - 2) * (b - 2) * (c - 2), (a - 3) * (b - 3) * (c - 3), (a - 4) * (b - 4),
-                ans * 2, a * b * c - ans]
+    mistakes = [((a - 2) * (b - 2) * (c - 2), "take away only one red layer on each side"),
+                ((a - 3) * (b - 3) * (c - 3), "take 3 off each length instead of 4"),
+                ((a - 4) * (b - 4), "count only one layer of the blue"), (a * b * c - ans, "count the red cubes instead of the blue ones"),
+                (a * b * c, "count all the cubes")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after,
                     choices=choices, answer=ai, solution=sol,

@@ -15,6 +15,7 @@ import math
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, variant
 from kangaroo.figures import GREY, LIGHT, column, row
 
@@ -24,7 +25,7 @@ META = {
     "topics": ["spatial", "logic", "geometry"],
     "keywords": ["flag silhouettes", "what cannot change"],
     "sticker": ("🚩", "Flag watcher"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Karla", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -171,7 +172,8 @@ def _intro(name):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Check what can never change: the side sewn to the pole always shows at its full length.")
 def torn_flag(rng, harder):
     """The original: four real silhouettes and one where the pole edge is not all there."""
     w, h = _size(rng, harder)
@@ -185,12 +187,13 @@ def torn_flag(rng, harder):
     after = "Which picture <b>cannot</b> be right unless the flag is torn?"
     sol = (f"The side sewn to the pole always shows at its full length. In picture {'ABCDE'[k]} part "
            f"of the pole is bare, so a piece of the flag is missing.")
-    return Question(text=text, after_figure=after, choices=[f"picture {c}" for c in "ABCDE"],
+    return Question(text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], {i: "think a turned or folded flag cannot look like this" for i in range(5) if i != k}),
                     answer=k, choice_figures=figs, solution=sol,
                     check=lambda i: not can_be_right(pics[i], w, h))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="An opening door looks narrower, but its height never changes and it never looks wider than it is.")
 def door(rng, harder):
     """A hinged door seen from the front: same height, never wider."""
     w, h = rng.choice([(3, 4), (2, 4), (3, 5)] if not harder else [(4, 5), (3, 5), (4, 6)])
@@ -228,12 +231,14 @@ def door(rng, harder):
            f"than {w} squares. Picture {'ABCDE'[k]} is wrong: {why}.")
     door_ok = lambda pts: (max(x for x, _ in pts) <= w and min(y for _, y in pts) == 0
                            and max(y for _, y in pts) == h)
-    return Question(text=text, after_figure=after, choices=[f"picture {c}" for c in "ABCDE"],
+    opening = {i: "think an opening door cannot look like this" for i in range(5) if i != k}
+    return Question(text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], opening),
                     answer=k, choice_figures=[pic(p) for p in pics], solution=sol,
                     check=lambda i: not door_ok(pics[i]))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="A turning flag can only look narrower, never wider: count the squares out from the pole.")
 def too_wide(rng, harder):
     """The flat flag is shown on squares; one shadow is wider than the flag."""
     w, h = _size(rng, harder)
@@ -247,7 +252,7 @@ def too_wide(rng, harder):
     sol = (f"Turning or folding can only make the flag look narrower. Picture {'ABCDE'[k]} reaches more "
            f"than {w} squares away from the pole, which is wider than the flag.")
     return Question(text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
-                    choices=[f"picture {c}" for c in "ABCDE"], answer=k,
+                    choices=Choices([f"picture {c}" for c in "ABCDE"], {i: "think a turned or folded flag cannot look like this" for i in range(5) if i != k}), answer=k,
                     choice_figures=[flag_pic(p, w, h, grid=True) for p in pics], solution=sol,
                     check=lambda i: not can_be_right(pics[i], w, h))
 
@@ -262,7 +267,8 @@ def _mixed(rng, w, h, n_bad):
     return items
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Test every drawing with the same two checks: is the pole side covered all the way, and is it no wider than the flag?")
 def count_possible(rng, harder):
     """How many of the five shadows could be right?"""
     w, h = _size(rng, harder)
@@ -279,12 +285,18 @@ def count_possible(rng, harder):
     figs = [_caption(flag_pic(p, w, h, grid=True), "ABCDE"[i], size=11) for i, (p, _) in enumerate(items)]
     fig = column([flat_flag(w, h, "the flag, flat"), row(figs, gap=10)], gap=6)
     start = rng.choice([s for s in (0, 1) if s <= ans <= s + 4])   # five of 0..5, never more than 5
-    choices, ai = [str(v) for v in range(start, start + 5)], ans - start
+    def miss(d):
+        if d > 0:
+            return "count a wrong drawing as right" if d == 1 else f"count {d} wrong drawings as right"
+        return "think a drawing that can happen is wrong" if d == -1 else f"think {-d} drawings that can happen are wrong"
+    choices = Choices([str(v) for v in range(start, start + 5)], {v - start: miss(v - ans) for v in range(start, start + 5) if v != ans})
+    ai = ans - start
     return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: int(choices[i]) == sum(can_be_right(p, w, h) for p, _ in items))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Use two checks on every drawing: the pole side must be covered all the way, and nothing may reach further than the flag is wide.")
 def only_one_right(rng, harder):
     """Reverse: four drawings are impossible (torn or too wide); which one can be right?"""
     w, h = _size(rng, harder)
@@ -297,6 +309,8 @@ def only_one_right(rng, harder):
     sol = (f"Check two things: the pole edge must be covered all the way, and nothing may reach more "
            f"than {w} squares from the pole. Only picture {'ABCDE'[k]} passes both checks.")
     return Question(text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
-                    choices=[f"picture {c}" for c in "ABCDE"], answer=k,
-                    choice_figures=[flag_pic(p, w, h, grid=True) for p, _ in items], solution=sol,
+                    choices=Choices([f"picture {c}" for c in "ABCDE"],
+                                    {i: f"miss that it is wider than the flag" if max(x for x, _ in p) > w
+                                     else "miss that part of the pole is bare" for i, (p, _) in enumerate(items) if i != k}),
+                    answer=k, choice_figures=[flag_pic(p, w, h, grid=True) for p, _ in items], solution=sol,
                     check=lambda i: can_be_right(items[i][0], w, h))
