@@ -230,7 +230,7 @@ def ladder(rng, harder):
     ans = 2 * H + (H + 1)
     shown = 3 * H0 + 1
     mistakes = [(3 * H, "forget the extra rung at the end"), (2 * H + H - 1, "leave out the top and the bottom rung"),
-                (2 * H + 2 * (H + 1), "count each rung as two poles")]
+                (3 * H + 2, "count one rung too many")]
     if shown * H % H0 == 0:
         mistakes.append((shown * H // H0, "scale up the picture, as if the poles grew in step with the height"))
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)

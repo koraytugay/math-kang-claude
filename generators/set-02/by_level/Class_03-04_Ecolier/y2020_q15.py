@@ -294,11 +294,11 @@ def one_number_known(rng, harder):
 def five_apart(rng, harder):
     """The shortcut: the token 5 places round the crown is turned exactly like the filled-in one."""
     t = CONTEST if not harder else [1] + rng.sample([2, 3, 4, 5], 4)
-    p = make(rng, t, rng.choice([1, 2]), 5)
+    p = make(rng, t, 1, 5)                       # one placed token: the shortcut is clearest
     name = rng.choice(NAMES)
     turns = {j: p["turns_all"][j] for j in p["group"]}
     fig = row([token_pic(t), crown_pic(t, turns, {(p["xj"], p["xm"]): "X"})], gap=14)
-    words = {1: "One token has", 2: "Two tokens have"}[len(p["group"])]
+    words = "One token has"
     text = (f"{name} wants to build a crown using 10 copies of the token on the left. When two tokens share a "
             f"side, the numbers on that side match. {words} already been placed."
             f"\n\nWhich number goes in the triangle marked with an X?")

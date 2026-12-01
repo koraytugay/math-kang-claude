@@ -92,7 +92,7 @@ def figure(shapes, labels=None, max_px=120):
                         strokeColor=colors.black, strokeWidth=1.6 if j == 0 else 1.0))
     for j, s in (labels or {}).items():
         x, y = label_spot(shapes, j)
-        f.text(x + 1, y + 1, s, size=9 if len(s) == 1 else 8, italic=len(s) == 1)
+        f.text(x + 1, y + 1, s, size=9, italic=len(s) == 1)
     return f.drawing()
 
 
@@ -293,7 +293,7 @@ def two_colours_target(rng, harder):
     sol = (f"Each ring touches only the ring outside it and the ring inside it, so the colours take turns: red, blue, "
            f"red, blue, ... from the outside in. There are {n} regions (the middle circle too), so {red} are red.")
     spot0 = (0, (-1 + shapes[1][3] * -1) / 2)
-    return Question(text=text, figure=figure(shapes, max_px=135), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=figure(shapes, max_px=170 if n >= 8 else 135), choices=choices, answer=ai, solution=sol,
                     difficulty=1, check=forced_check(choices, shapes, RED, [(spot0, RED)], k=2))
 
 
@@ -380,7 +380,7 @@ def wheel_pic(n, labels):
                (1 + WHEEL_R2 * math.cos(a), 1 + WHEEL_R2 * math.sin(a)), width=1.0)
     f.d.add(Ellipse(c[0], c[1], WHEEL_R1 * f.scale, WHEEL_R1 * f.scale, fillColor=colors.white,
                     strokeColor=colors.black, strokeWidth=1.0))
-    f.text(1, 1 - (1 + WHEEL_R2) / 2, "red", size=8)
+    f.text(1, 1 - (1 + WHEEL_R2) / 2, "red", size=9)
     for piece, txt in labels.items():
         x, y = wheel_spot(n, piece)
         f.text(1 + x, 1 + y, txt, size=9, italic=True)
@@ -390,11 +390,11 @@ def wheel_pic(n, labels):
 @variant(difficulty=2, rungs=("aligned", "harder"))
 def wheel(rng, harder):
     """A different picture: a wheel inside a ring. The pieces take turns, and the middle touches every piece."""
-    n = rng.choice([8, 10] if harder else [4, 6])
+    n = rng.choice([10, 12] if harder else [4, 6, 8])
     name = rng.choice(NAMES)
     p = rng.randrange(n)
     pc = rng.choice([1, 2])
-    ask = rng.choice([RED, RED, 1, 2])
+    ask = rng.choice([RED, 1, 2, 1, 2])
     count = 2 if ask == RED else n // 2
     if ask == RED:
         mistakes = [(1, "forget that the middle circle must be red too"), (n // 2, "count every second piece")]

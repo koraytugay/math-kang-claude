@@ -213,8 +213,7 @@ def missing_result(rng, harder):
     ans = results[k]
     mistakes = [(total - sum(known), "forget to take the secret number away"),
                 (total - sum(known) - s, "take the secret number away only once"),
-                (ans + s, "give the original number instead of the result"),
-                (total - sum(known) - 2 * s, "take the secret number away only twice")]
+                (ans + s, "give the original number instead of the result")]
     choices, ai = options(rng, ans, mistakes, set())
     text = (f"The sum of three numbers is {total}. {name} subtracts the secret number {s} from each of these three "
             f"numbers. Two of the results are {known[0]} and {known[1]}.\n\nWhat is the third result?")

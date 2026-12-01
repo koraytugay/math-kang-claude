@@ -130,10 +130,10 @@ def how_far_down(rng, harder):
         p, q = rng.sample(["Ali", "Bea", "Kai", "Lena", "Omar", "Ida"], 2)
         choices, ai = numeric_choices(turns * down, mistakes, rng, lo=1, unit=("stone", "stones"))
         text = (f"A path has stepping stones numbered 1 to {top}. {p} stands just before stone 1 and {q} stands on "
-                f"stone {top}. They walk towards each other: every time {p} moves forward {up} stones, {q} moves "
-                f"back {down} stones.\n\nWhen they meet, how many stones has {q} gone back?")
+                f"stone {top}. They walk towards each other: every time {p} walks {up} stones towards stone {top}, {q} "
+                f"walks {down} stones towards stone 1.\n\nWhen they meet, how many stones has {q} walked?")
         sol = (f"Each time they get {up} + {down} = {up + down} stones closer, so they meet after {top} ÷ {up + down} = "
-               f"{turns} times. {q} has gone back {turns} x {down} = {turns * down} stones (to stone {meet}).")
+               f"{turns} times. {q} has walked {turns} x {down} = {turns * down} stones (to stone {meet}).")
         fig = None
     else:
         choices, ai = numeric_choices(turns * down, mistakes, rng, lo=1, unit=("step", "steps"))
