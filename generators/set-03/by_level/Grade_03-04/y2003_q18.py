@@ -10,6 +10,7 @@ if they really fit. Children match by "looks similar" and skip the counting.
 """
 from itertools import combinations
 
+from kangaroo.choices import Choices
 from kangaroo import Question, variant
 from kangaroo.figures import GREY, row
 from kangaroo.polyomino import (can_tile, covers, draw_hole, draw_shape, neighbours, normalize,
@@ -21,7 +22,7 @@ META = {
     "topics": ["spatial", "geometry", "counting"],
     "keywords": ["covering shapes", "pieces that fit"],
     "sticker": ("🟩", "Tile layer"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NOTE = "The pieces may be turned and flipped over."
@@ -73,12 +74,23 @@ def _pieces_fig(region, shown):
     return row(figs, gap=14)
 
 
+def _set_labels(region, pieces, opts, good):
+    """Option labels like "1+3" with what a child did to pick each wrong set."""
+    def why(t):
+        s = sum(len(pieces[i]) for i in t)
+        if s != len(region):
+            return f"miss that these pieces have {s} squares together, not {len(region)}"
+        return "count the squares but not check that the pieces fit the shape"
+    return Choices(["+".join(str(i + 1) for i in t) for t in opts], {i: why(t) for i, t in enumerate(opts) if t != good})
+
+
 def _numbered_check(region, shown, labels):
     """check(i): the numbered pieces named in option i ('1+3') cover the region."""
     return lambda i: covers(region, [shown[int(k) - 1] for k in labels[i].split("+")])
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Turn the piece in your head and check square by square that it matches the shape of the hole.")
 def one_piece(rng, harder):
     """Which single piece fits the hole exactly?"""
     n = rng.randint(6, 7) if harder else rng.randint(5, 6)
@@ -103,7 +115,8 @@ def one_piece(rng, harder):
     text = f"Which piece covers the empty area exactly? {NOTE}"
     sol = (f"The empty area has {n} squares; all pieces do too, so look at the shape. Turn piece "
            f"{'ABCDE'[k]} and it fits exactly; each of the others has one square in a different place.")
-    return Question(text=text, figure=draw_hole(region, scale=12), choices=[f"piece {c}" for c in "ABCDE"],
+    moved = {i: "miss that one square of this piece is in a different place" for i in range(5) if i != k}
+    return Question(text=text, figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], moved),
                     answer=k, choice_figures=figs, solution=sol, check=lambda i: covers(region, [shown[i]]))
 
 
@@ -119,7 +132,8 @@ def _connected(cells):
     return seen == cells
 
 
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="Count the squares first: the two pieces must add up to the hole; then check that they really fit together.")
 def two_pieces(rng, harder):
     """The original: four pieces, which two cover the hole?"""
     for _ in range(300):
@@ -146,7 +160,7 @@ def two_pieces(rng, harder):
     others = [pq for pq in pairs if pq != good]
     opts = rng.sample(others, 4) + [good]
     opts.sort()
-    labels = [f"{i + 1}+{j + 1}" for i, j in opts]
+    labels = _set_labels(region, pieces, opts, good)
     k = opts.index(good)
     n = len(region)
     sizes = ", ".join(f"piece {i + 1} has {len(p)}" for i, p in enumerate(pieces))
@@ -158,7 +172,8 @@ def two_pieces(rng, harder):
                     solution=sol, check=_numbered_check(region, shown, labels))
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Every piece has the right number of squares, so check the shape: try to fit two copies into the hole.")
 def two_copies(rng, harder):
     """Two copies of the same piece cover the hole - which piece?"""
     n = rng.randint(5, 6) if harder else rng.randint(4, 5)   # 3 squares: only 2 shapes exist
@@ -186,12 +201,14 @@ def two_copies(rng, harder):
     sol = (f"The empty area has {2 * n} squares, so each piece has {n}; every option has {n}. "
            f"Only two copies of piece {'ABCDE'[k]} fit together into the shape of the hole.")
     shown = [_show(o, rng) for o in opts]
-    return Question(text=text, figure=draw_hole(region, scale=12), choices=[f"piece {c}" for c in "ABCDE"],
+    shape = {i: "check only the number of squares, not the shape" for i in range(5) if i != k}
+    return Question(text=text, figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], shape),
                     answer=k, choice_figures=[draw_shape(o, scale=12, fill=GREY) for o in shown],
                     solution=sol, check=lambda i: covers(region, [shown[i], shown[i]]))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Count first: the three pieces must add up to the squares of the hole; then check that they fit together.")
 def three_pieces(rng, harder):
     """Five pieces; which three cover the hole?"""
     for _ in range(300):
@@ -214,7 +231,7 @@ def three_pieces(rng, harder):
         raise RuntimeError("no puzzle found")
     good = good[0]
     opts = sorted(rng.sample([t for t in triples if t != good], 4) + [good])
-    labels = ["+".join(str(i + 1) for i in t) for t in opts]
+    labels = _set_labels(region, pieces, opts, good)
     text = f"Which three of these pieces can be used to cover the empty area exactly? {NOTE}"
     sol = (f"The empty area has {len(region)} squares, so the three sizes must add up to {len(region)}. "
            f"Only {' + '.join(str(i + 1) for i in good)} also fit together in the right shape.")
@@ -223,7 +240,8 @@ def three_pieces(rng, harder):
                     solution=sol, check=_numbered_check(region, shown, labels))
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Count the squares first: the two pieces must add up to the hole; then check that they really fit together.")
 def two_of_five(rng, harder):
     """Like the contest question, but five pieces: which two cover the empty area?"""
     for _ in range(400):
@@ -249,7 +267,7 @@ def two_of_five(rng, harder):
     good = good[0]
     opts = rng.sample([pq for pq in pairs if pq != good], 4) + [good]
     opts.sort()
-    labels = [f"{i + 1}+{j + 1}" for i, j in opts]
+    labels = _set_labels(region, pieces, opts, good)
     k = opts.index(good)
     sizes = ", ".join(f"piece {i + 1} has {len(p)}" for i, p in enumerate(pieces))
     text = f"Which two of these five pieces can be used to cover the empty area exactly? {NOTE}"

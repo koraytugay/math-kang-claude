@@ -15,7 +15,7 @@ META = {
     "topics": ["logic", "counting"],
     "keywords": ["common letters", "words"],
     "sticker": ("🔤", "Letter detective"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 WORDS = ["KANGAROO", "PROBLEM", "MATHEMATICS", "ELEPHANT", "GIRAFFE", "BANANA", "TEACHER",
@@ -54,7 +54,8 @@ def _letters(xs):
     return ", ".join(xs[:-1]) + " and " + xs[-1] if len(xs) > 1 else xs[0]
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Go through the different letters of one word one by one and look for each in the other word; a letter that comes twice still counts once.")
 def common_letters(rng, harder):
     """The original."""
     a, b = _pair(rng, 2, 5 if harder else 3)
@@ -63,13 +64,18 @@ def common_letters(rng, harder):
     text = f"How many common letters do the words {a} and {b} have?"   # contest wording (no "different")
     sol = (f"Check each different letter of {a}: only {_letters(c)} are also in {b}, so {ans}. "
            f"A letter that appears twice still counts once.")
-    mistakes = [repeats_counted(a, b), repeats_counted(b, a), ans + 1, ans - 1]
+    mistakes = [(repeats_counted(a, b), f"count a letter twice because {a} has it twice"),
+                (repeats_counted(b, a), f"count a letter twice because {b} has it twice"),
+                (ans - 1, "miss one of the common letters"), (ans + 1, "count a letter that is only in one of the words"),
+                (len(set(a) - set(b)), f"count the letters of {a} that are <b>not</b> in {b}"),
+                (len(set(b) - set(a)), f"count the letters of {b} that are <b>not</b> in {a}")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, tally(lambda ch: ch in a and ch in b)))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Write each letter down the first time you meet it and skip it when it comes again, then count your list.")
 def different_letters(rng, harder):
     """How many different letters are used in a word?"""
     for _ in range(200):
@@ -79,13 +85,18 @@ def different_letters(rng, harder):
     ans = len(set(w))
     text = f"How many different letters are used to write the word {w}?"
     sol = f"The letters are {_letters(sorted(set(w)))}: {ans} different letters ({w} has {len(w)} letters in all)."
-    mistakes = [len(w), len(w) - 1, ans - 1, ans + 1]
+    mistakes = [(len(w), "count every letter, also the ones that come again"),
+                (len(w) - 1 if len(w) - ans > 1 else -1, "take away only one of the letters that come again"),
+                (ans - 1, "miss one of the letters"), (ans + 1, "count one letter twice"),
+                (sum(w.count(ch) == 1 for ch in set(w)), "count only the letters that do not come again"),
+                (len(w) - ans, "count the letters that come again")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, tally(lambda ch: ch in w)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Go through the different letters of the first word one by one and keep only those the second word does not have.")
 def only_in_first(rng, harder):
     """Letters of the first word that do not appear in the second."""
     a, b = _pair(rng, 1, 4, need_only=True)
@@ -98,15 +109,18 @@ def only_in_first(rng, harder):
     after = "How many different letters are <b>not</b> crossed out?"
     sol = (f"Crossed out: {_letters(common(a, b))} ({'it is' if len(common(a, b)) == 1 else 'they are'} in {b}). Left: {_letters(only)}, "
            f"so {ans} different letter{'' if ans == 1 else 's'}" + (f" (a letter that is left twice counts once)." if left != ans else "."))
-    mistakes = [left,                       # counted repeated letters
-                len(set(b) - set(a)),       # did it the other way round
-                len(common(a, b)), ans + 1, ans - 1]
+    mistakes = [(left, "count a letter twice when it is left twice"),
+                (len(set(b) - set(a)), f"do it the other way round, with the letters of {b}"),
+                (len(common(a, b)), "count the crossed-out letters"), (ans - 1, "cross out one letter too many"),
+                (ans + 1, "forget to cross out one letter"), (len(set(a)), "forget to cross out any letters"),
+                (len(a) - left, "count the crossed-out letters, repeats too")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, tally(lambda ch: ch in a and ch not in b)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="For each word, check the different letters one at a time and count only the ones both words have.")
 def which_word(rng, harder):
     """Which word has exactly k letters in common with a given word?"""
     for _ in range(500):
@@ -124,12 +138,18 @@ def which_word(rng, harder):
     text = f"Which word has exactly {k} different letter{'s' if k > 1 else ''} in common with {base}?"
     sol = (f"{w} shares {_letters(common(base, w))} with {base}. "
            + "; ".join(f"{x} shares {len(common(base, x))}" for x in wrong) + ".")
-    choices, ai = text_choices(w, wrong, rng)
+    def why(x):
+        if repeats_counted(base, x) == k or repeats_counted(x, base) == k:
+            return "count a letter twice because it comes twice in a word"
+        m = len(common(base, x))
+        return f"miss that {x} has {m} letter{'' if m == 1 else 's'} in common with {base}"
+    choices, ai = text_choices(w, [(x, why(x)) for x in wrong], rng)
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=lambda i: tally(lambda ch: ch in base and ch in choices[i]) == k)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count the different letters of both words together: a letter in both words, or twice in one word, counts once.")
 def letter_cards(rng, harder):
     """Union: different letters used in the two words together."""
     a, b = _pair(rng, 2, 4)
@@ -140,7 +160,10 @@ def letter_cards(rng, harder):
            f"{_letters(common(a, b))} {'is' if len(common(a, b)) == 1 else 'are'} in both, so count "
            f"{'it' if len(common(a, b)) == 1 else 'them'} once: {len(set(a))} + {len(set(b))} − "
            f"{len(common(a, b))} = {ans}.")
-    mistakes = [len(set(a)) + len(set(b)), len(a) + len(b), len(a) + len(b) - len(common(a, b)), ans - 1, ans + 1]
+    mistakes = [(len(set(a)) + len(set(b)), "count the letters that are in both words twice"),
+                (len(a) + len(b), "count every letter of both words"),
+                (len(a) + len(b) - len(common(a, b)), "count the letters that come twice in one word twice"),
+                (ans - 1, "miss one of the letters"), (ans + 1, "count one letter twice")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, tally(lambda ch: ch in a or ch in b)))

@@ -19,7 +19,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "box volume"],
     "sticker": ("📦", "Box filler"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Daniella", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -67,7 +67,8 @@ def _hidden(h):
                if (x, y, z + 1) in cells and (x, y - 1, z) in cells and (x + 1, y, z) in cells)
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="The box holds length × width × height cubes; count the cubes inside column by column, hidden ones too, and take them away.")
 def how_many_more(rng, harder):
     """The original."""
     n = 4 if harder else 3
@@ -82,15 +83,18 @@ def how_many_more(rng, harder):
     sol = (f"The aquarium holds {n} × {n} × {n} = {n ** 3} cubes. There are already {placed} inside "
            f"(count column by column, also the hidden ones). {n ** 3} − {placed} = {ans}.")
     seen = placed - _hidden(h)
-    mistakes = [n ** 3 - seen,            # forgot the hidden cubes
-                placed, n ** 3, ans + 1, ans - 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0], rng, lo=1)
+    cols = sum(1 for col in h for k in col if k)
+    mistakes = [(n ** 3 - seen, "forget the hidden cubes"), (placed, "count the cubes inside instead of the empty places"),
+                (n ** 3, "forget the cubes already inside"), (n * n - cols, "fill only the bottom layer"),
+                (n ** 3 - cols, "count each column as one cube")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n)))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Every cube stands on the bottom or on another cube, so count each column from the bottom, also the hidden cubes.")
 def count_inside(rng, harder):
     """How many cubes are inside already? Some are hidden."""
     n = 4 if harder else 3
@@ -103,14 +107,16 @@ def count_inside(rng, harder):
     cols = [n for col in h for n in col if n]
     sol = f"Count each column from the bottom: {' + '.join(map(str, cols))} = {placed}."
     seen = placed - _hidden(h)
-    mistakes = [seen, len(cols), placed + 1, placed - 1, placed + 2]
-    choices, ai = numeric_choices(placed, [m for m in mistakes if m != placed], rng, lo=1)
+    mistakes = [(seen, "count only the cubes you can see"), (len(cols), "count each column as one cube"),
+                (n * n, "count the places on the bottom"), (n ** 3 - placed, "count the empty places")]
+    choices, ai = numeric_choices(placed, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, len(cells_of(h))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="The box holds length × width × height cubes; count the cubes inside column by column, hidden ones too, and take them away.")
 def long_box(rng, harder):
     """A box that is not a cube."""
     a, b, c = (rng.randint(3, 5), rng.randint(2, 3), rng.randint(2, 3)) if not harder else \
@@ -124,15 +130,18 @@ def long_box(rng, harder):
             f"inside, as in the picture. Every cube stands on the bottom or on another cube.")
     after = "How many more cubes fit into the box?"
     sol = f"The box holds {a} × {b} × {c} = {vol} cubes. {placed} are inside, so {vol} − {placed} = {ans} more."
-    mistakes = [vol - (placed - _hidden(h)),      # forgot the hidden cubes
-                vol, a * b - placed if a * b > placed else -1, ans + 1, ans - 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0 and m != ans], rng, lo=1)
+    cols = sum(1 for col in h for k in col if k)
+    mistakes = [(vol - (placed - _hidden(h)), "forget the hidden cubes"), (vol, "forget the cubes already inside"),
+                (a * b - cols, "fill only the bottom layer"), (placed, "count the cubes inside instead of the empty places"),
+                (vol - cols, "count each column as one cube")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(h, (a, b, c)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, a, b, c)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Only the places on the bottom count: see how many already have a column standing on them.")
 def bottom_layer(rng, harder):
     """How many more cubes to cover the whole bottom?"""
     n = 4 if harder else 3
@@ -146,14 +155,17 @@ def bottom_layer(rng, harder):
     after = "How many more cubes are needed for that?"
     sol = (f"The bottom has {n} × {n} = {n * n} places. {on_floor} of them already have a column of cubes. "
            f"{n * n} − {on_floor} = {ans}.")
-    mistakes = [n * n - placed if n * n > placed else -1, n ** 3 - placed, on_floor, ans + 1, ans - 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m >= 0 and m != ans], rng, lo=0)
+    mistakes = [(n * n - placed if n * n > placed else -1, "take away all the cubes, not only the places they stand on"),
+                (n ** 3 - placed, "fill the whole box"), (on_floor, "count the places that are already covered"),
+                (n * n, "forget the cubes already there")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n, levels=1)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count only the cubes in the two bottom layers: a tall column counts at most 2.")
 def two_layers(rng, harder):
     """How many more cubes until the bottom two layers are full?"""
     n = 4 if harder else 3
@@ -167,9 +179,11 @@ def two_layers(rng, harder):
     after = "How many more cubes are needed for that?"
     sol = (f"Two layers hold 2 × {n} × {n} = {2 * n * n} cubes. In those two layers there are already "
            f"{low} cubes (columns count at most 2 each). {2 * n * n} − {low} = {ans}.")
-    mistakes = [2 * n * n - placed if 2 * n * n > placed else -1, n * n - low if n * n > low else -1,
-                ans + 1, ans - 1, n ** 3 - placed]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0 and m != ans], rng, lo=1)
+    cols = sum(1 for col in h for k in col if k)
+    mistakes = [(2 * n * n - placed if 2 * n * n > placed else -1, "take away all the cubes, also the ones above the two layers"),
+                (n * n - low if n * n > low else -1, "fill only one layer"), (n ** 3 - placed, "fill the whole box"),
+                (2 * n * n, "forget the cubes already there"), (2 * n * n - cols, "count each column as one cube")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n, levels=2)))

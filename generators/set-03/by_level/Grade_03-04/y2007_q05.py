@@ -14,6 +14,7 @@ from reportlab.lib import colors
 
 from fractions import Fraction
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
 from kangaroo.choices import number_in
 
@@ -23,7 +24,7 @@ META = {
     "topics": ["arithmetic", "logic"],
     "keywords": ["working backwards", "chain of calculations"],
     "sticker": ("⏪", "Rewinder"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Emma", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -130,6 +131,27 @@ def _forward_on_end(ops, end):
     return x
 
 
+def _slips(ops, x, backwards=True):
+    """Labelled results of going through the chain (backwards from the end, or forwards from the start)
+    with one step forgotten, or (backwards) one step done the same way instead of the opposite way."""
+    out = []
+    for j, op in enumerate(ops):
+        for kind in ("skip", "same") if backwards else ("skip",):
+            y = Fraction(x)
+            for i in (reversed(range(len(ops))) if backwards else range(len(ops))):
+                if i == j and kind == "skip":
+                    continue
+                o, k = ops[i]
+                flip = backwards and not (i == j and kind == "same")
+                y = {"+": y - k, "-": y + k, "*": y / k, "/": y * k}[o] if flip else {"+": y + k, "-": y - k, "*": y * k, "/": y / k}[o]
+            if y >= 0 and y.denominator == 1:
+                if kind == "skip":
+                    out.append((int(y), f"forget the step {label(op)}" if not backwards else f"forget to undo the step {label(op)}"))
+                else:
+                    out.append((int(y), f"do {label(op)} again instead of the opposite"))
+    return out
+
+
 def _wrong_order(ops, end):
     """Undo the steps but starting from the first operation."""
     x = end
@@ -140,7 +162,8 @@ def _wrong_order(ops, end):
     return x
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Start from the result and go backwards, doing the opposite of each step: + becomes −, ÷ becomes ×.")
 def favourite_number(rng, harder):
     """The original: find the start."""
     n = 4 if harder else 3
@@ -150,14 +173,17 @@ def favourite_number(rng, harder):
             f"arrows, one after the other. The result was {end}.")
     after = f"What is {name}'s favourite number?"
     sol = "Go backwards and do the opposite: " + ", ".join(_back_steps(ops, end)) + "."
-    mistakes = [_forward_on_end(ops, end), _wrong_order(ops, end), start + 1, start - 1, end]
-    choices, ai = numeric_choices(start, [m for m in mistakes if m >= 0], rng, lo=0)
+    mistakes = [(_forward_on_end(ops, end), "do the calculations forwards on the result"),
+                (_wrong_order(ops, end), "undo the steps starting from the first one"),
+                (end, "give the result instead of the start")] + _slips(ops, end)
+    choices, ai = numeric_choices(start, mistakes, rng, lo=0)
     return Question(text=text, figure=chain_pic(ops, last=str(end)), after_figure=after,
                     choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(number_in(choices[i]), ops) == end)
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Do the calculations one at a time, in the order of the arrows, and write down each new number.")
 def forwards(rng, harder):
     """Warm-up: run the chain forwards."""
     n = 4 if harder else 3
@@ -170,14 +196,16 @@ def forwards(rng, harder):
         parts.append(f"{x} {SYM[op[0]]} {op[1]} = {y}")
         x = y
     sol = ", ".join(parts) + "."
-    mistakes = [_wrong_order(ops, start), end + 1, end - 1, start]
-    choices, ai = numeric_choices(end, [m for m in mistakes if m >= 0], rng, lo=0)
+    mistakes = [(_wrong_order(ops, start), "do the opposite of each calculation"),
+                (start, "give the start number")] + _slips(ops, start, backwards=False)
+    choices, ai = numeric_choices(end, mistakes, rng, lo=0)
     return Question(text=text, figure=chain_pic(ops, first=str(start), dark_first=False),
                     after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, run_exact(start, ops)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Start from the end and undo the steps in reverse order, doing the opposite of each one.")
 def think_of_a_number(rng, harder):
     """The same chain told as a story, no picture."""
     n = 3 if harder else 2
@@ -188,13 +216,16 @@ def think_of_a_number(rng, harder):
     text = (f"{name} thinks of a number, " + ", then ".join(steps) + f", and gets {end}.")
     after = f"Which number did {name} think of?"
     sol = "Go backwards: " + ", ".join(_back_steps(ops, end)) + "."
-    mistakes = [_forward_on_end(ops, end), _wrong_order(ops, end), start + 2, end]
-    choices, ai = numeric_choices(start, [m for m in mistakes if m >= 0], rng, lo=0)
+    mistakes = [(_forward_on_end(ops, end), "do the calculations forwards on the result"),
+                (_wrong_order(ops, end), "undo the steps starting from the first one"),
+                (end, "give the result instead of the start")] + _slips(ops, end)
+    choices, ai = numeric_choices(start, mistakes, rng, lo=0)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(number_in(choices[i]), ops) == end)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Work forwards from the start up to the hidden arrow and backwards from the end to it; then see what turns one number into the other.")
 def missing_number(rng, harder):
     """Start and end known; the number in one arrow is hidden."""
     n = 3
@@ -214,8 +245,12 @@ def missing_number(rng, harder):
     after_val = apply(before, (o, k))
     sol = (f"Forwards from {start} we reach {before} before the hidden step; backwards from {end} we reach "
            f"{after_val} after it. {before} {SYM[o]} {k} = {after_val}.")
-    mistakes = [k + 1, k - 1, k + 2, abs(end - start)]
-    choices, ai = numeric_choices(k, [m for m in mistakes if m > 0], rng, lo=1)
+    mistakes = [(abs(end - start), "take the start from the end"), (before, "give the number before the hidden arrow"),
+                (after_val, "give the number after the hidden arrow"),
+                (abs(after_val - before) if o in "*/" else -1, "find how much bigger, not how many times"),
+                (after_val // before if o in "+-" and before and after_val % before == 0 else -1, "find how many times, not how much bigger"),
+                (after_val + before, "add the numbers before and after the hidden arrow")]
+    choices, ai = numeric_choices(k, mistakes, rng, lo=1)
     return Question(text=text, figure=chain_pic(ops, first=str(start), last=str(end), dark_first=False,
                                                 hide=h, hide_number=True),
                     after_figure=after, choices=choices, answer=ai, solution=sol,
@@ -232,7 +267,8 @@ def _run(x, ops):
     return x
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find the number just before the lost arrow and the number just after it, then test which calculation joins them.")
 def which_operation(rng, harder):
     """Which operation is missing so that start becomes end?"""
     for _ in range(300):
@@ -248,7 +284,8 @@ def which_operation(rng, harder):
     else:
         raise RuntimeError("no chain found")
     near = sorted(wrong, key=lambda c: (c[1] != ops[h][1], c[0] == ops[h][0], rng.random()))[:4]
-    choices, ai = text_choices(label(ops[h]), [label(c) for c in near], rng)
+    b4 = _run(start, ops[:h])
+    choices, ai = text_choices(label(ops[h]), [(label(c), f"miss that {label(c)} turns {b4} into {apply(b4, c)}") for c in near], rng)
     text = ("The arrows show calculations done one after the other, but one arrow has lost its "
             "calculation: it shows a question mark.")
     after = "Which calculation belongs on that arrow?"

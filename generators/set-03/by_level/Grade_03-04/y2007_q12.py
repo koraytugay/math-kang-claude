@@ -20,7 +20,7 @@ META = {
     "topics": ["time", "logic"],
     "keywords": ["dates", "birthdays"],
     "sticker": ("🎂", "Date keeper"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -97,12 +97,16 @@ def unambiguous(older, younger, yrs, dd):
 
 
 def _date_options(correct, wrong, rng):
-    wrong = [w for w in dict.fromkeys(wrong) if w != correct]
-    choices, ai = text_choices(fmt(correct), [fmt(w) for w in wrong], rng)
+    """wrong: (date, "what you did") pairs."""
+    why = {}
+    for w, t in wrong:
+        why.setdefault(w, t)
+    choices, ai = text_choices(fmt(correct), [(fmt(w), t) for w, t in why.items() if w != correct], rng)
     return choices, ai
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Older means born earlier, so the younger child's birthday is later: move forward the years, then the days.")
 def younger_birthday(rng, harder):
     """The original: the older child's birthday is known."""
     old, young = rng.choice(PAIRS)
@@ -119,15 +123,18 @@ def younger_birthday(rng, harder):
     sol = (f"Older means born earlier, so {young} was born {gap} <b>after</b> {fmt(born)}: "
            f"{yrs} year{'s' if yrs > 1 else ''} later is {fmt(shift(born, yrs))}, then {dd} more "
            f"day{'s' if dd > 1 else ''}: {fmt(ans)}.")
-    wrong = [shift(born, -yrs, -dd),        # went back in time
-             shift(born, yrs, -dd), shift(born, -yrs, dd), shift(born, yrs + 1, dd), shift(born, yrs, dd + 1),
-             shift(born, yrs, 0)]
+    wrong = [(shift(born, -yrs, -dd), "go back in time: older means born earlier"),
+             (shift(born, yrs, -dd), "add the years but take away the days"),
+             (shift(born, -yrs, dd), "take away the years but add the days"),
+             (shift(born, yrs + 1, dd), "add one year too many"), (shift(born, yrs, dd + 1), "add one day too many"),
+             (shift(born, yrs, 0), "forget the days")]
     choices, ai = _date_options(ans, wrong, rng)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: read_date(choices[i]) > born and years_and_days_apart(born, read_date(choices[i]), yrs, dd))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Older means born earlier, so go back in time: first the years, then the days.")
 def older_birthday(rng, harder):
     """Reverse: the younger child's birthday is known."""
     old, young = rng.choice(PAIRS)
@@ -143,14 +150,17 @@ def older_birthday(rng, harder):
     after = f"When was {old} born?"
     sol = (f"Older means born earlier: go back {gap} from {fmt(born)}. "
            f"{fmt(shift(born, -yrs))}, then {dd} day{'s' if dd > 1 else ''} earlier: {fmt(ans)}.")
-    wrong = [shift(born, yrs, dd), shift(born, -yrs, dd), shift(born, yrs, -dd), shift(born, -yrs, 0),
-             shift(born, -yrs - 1, -dd)]
+    wrong = [(shift(born, yrs, dd), "go forward in time: but older means born earlier"),
+             (shift(born, -yrs, dd), "go back the years but forward the days"),
+             (shift(born, yrs, -dd), "go forward the years but back the days"), (shift(born, -yrs, 0), "forget the days"),
+             (shift(born, -yrs - 1, -dd), "go back one year too many")]
     choices, ai = _date_options(ans, wrong, rng)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: read_date(choices[i]) < born and years_and_days_apart(read_date(choices[i]), born, yrs, dd))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count the days left in the first month, using how many days that month really has, then add the days of the next month.")
 def days_between(rng, harder):
     """Two birthdays in the same year, across a month end: how many days apart?"""
     y = rng.randint(2001, 2015)
@@ -167,13 +177,16 @@ def days_between(rng, harder):
            f"{days_left} days" + (f", then {gap - days_left} more days to {fmt(d2)}" if d2.month != m else "")
            + f": {gap} days.")
     naive = (d2.day + 30 - d1.day) if d2.month != d1.month else gap
-    mistakes = [naive, gap + 1, gap - 1, abs(d2.day - d1.day), naive + 1]
+    mistakes = [(naive, f"think {MONTHS[m - 1]} has 30 days"), (gap + 1, "count both birthdays as days"),
+                (gap - 1, "count only the days in between"), (abs(d2.day - d1.day), "take the day numbers away from each other"),
+                ((d2.day + 31 - d1.day) if d2.month != d1.month else -1, f"think {MONTHS[m - 1]} has 31 days")]
     choices, ai = numeric_choices(gap, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count_days(d1, d2)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Take the years away, then check whether this year's birthday has come yet.")
 def age_on_day(rng, harder):
     """How old is someone on a given day - has the birthday come yet that year?"""
     a, b = rng.choice(PAIRS)
@@ -192,13 +205,17 @@ def age_on_day(rng, harder):
     sol = (f"{today.year} − {db.year} = {today.year - db.year}, but {b}'s birthday ({MONTHS[db.month - 1]} "
            f"{db.day}) " + ("has already passed, so " if passed else "has not come yet that year, so ")
            + f"{b} is {age_b}.")
-    mistakes = [today.year - db.year, age_b + 1, age_b - 1, age_a]
+    mistakes = [(today.year - db.year, "only take the years away, without checking the birthday"),
+                (age_b - 1 if passed else -1, "think the birthday has not come yet"),
+                (age_a, f"work out {a}'s age instead"), (today.year - db.year + 1, "count the year of birth too"),
+                (today.year - da.year, f"take away {a}'s year of birth")]
     choices, ai = numeric_choices(age_b, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, today.year - db.year - ((today.month, today.day) < (db.month, db.day))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Midnight on December 31 starts a new day and a new year, so a few minutes can change both.")
 def new_year_twins(rng, harder):
     """Twins born on either side of midnight on New Year's Eve."""
     a, b = rng.choice(PAIRS)
@@ -213,7 +230,9 @@ def new_year_twins(rng, harder):
     sol = (f"{mins_before} minutes after {born_a} it is midnight, and a new day and a new year start. "
            f"{b} was born {later - mins_before} minutes after midnight, on {fmt(ans)}. "
            f"So {a} is older, but they have different birthdays and were even born in different years.")
-    wrong = [date(y, 12, 31), date(y, 1, 1), date(y + 1, 12, 31), date(y - 1, 1, 1), date(y + 1, 1, 2)]
+    wrong = [(date(y, 12, 31), "think twins are born on the same day"), (date(y, 1, 1), "change the day but not the year"),
+             (date(y + 1, 12, 31), "change the year but not the day"), (date(y - 1, 1, 1), "go back in time"),
+             (date(y + 1, 1, 2), "add one day too many")]
     choices, ai = _date_options(ans, wrong, rng)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: read_date(choices[i]) == (datetime(y, 12, 31, 23, 60 - mins_before) + timedelta(minutes=later)).date())

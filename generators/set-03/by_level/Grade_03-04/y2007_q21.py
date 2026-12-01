@@ -11,6 +11,7 @@ of the numbers alone (8, 21, 40 -> +13, +19 -> +25 is right too, but harder).
 """
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant
 from kangaroo.figures import column, row
 
@@ -20,7 +21,7 @@ META = {
     "topics": ["patterns", "counting"],
     "keywords": ["growing patterns", "grid patterns"],
     "sticker": ("🌻", "Pattern gardener"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 ORD = {1: "1st", 2: "2nd", 3: "3rd"}
@@ -91,7 +92,8 @@ def _show(fam, ks, captions=True):
     return row(pics, gap=14)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Describe how each diagram is built: the side grows by 2 and the black part is 1 × 1, 2 × 2, 3 × 3; then build the next one.")
 def next_white(rng, harder):
     """The original."""
     s = rng.choice([1, 2]) if harder else 1
@@ -104,14 +106,17 @@ def next_white(rng, harder):
             "white cells will the next diagram have?")
     sol = (f"The sides grow by 2 and the black cells are 1 × 1, 2 × 2, 3 × 3, ... The next diagram is "
            f"{n} × {n} = {n * n} cells with {k} × {k} = {k * k} black: {n * n} − {k * k} = {ans}.")
-    mistakes = [w[-1] + (w[-1] - w[-2]),        # same step again
-                n * n, (n - 1) ** 2, ans + k, ans - k, 2 * w[-1] - w[0]]
+    mistakes = [(w[-1] + (w[-1] - w[-2]), "add the same step again"), (n * n, "forget to take away the black cells"),
+                (n * n - (k - 1) ** 2, "use the black square of the last diagram"),
+                (n * n - k, f"take away {k} black cells instead of {k} × {k}"),
+                ((n - 2) ** 2 - (k - 1) ** 2, "give the white cells of the last diagram")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, step=5 if ans % 5 == 0 else 1)
     return Question(text=text, figure=_show("dots", ks), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", ks), k - ks[-1])))
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="The white border is the big square without the black square inside it.")
 def border_next(rng, harder):
     """A white border around a black square."""
     s = rng.choice([1, 2, 3]) if harder else 1
@@ -125,13 +130,16 @@ def border_next(rng, harder):
     article = "an" if str(n).startswith("8") or n in (11, 18) else "a"
     sol = (f"The border of {article} {n} × {n} square has {n} + {n} + {n - 2} + {n - 2} = {ans} cells "
            f"(or {n} × {n} − {k} × {k} = {ans}).")
-    mistakes = [4 * n, n * n, ans + 4, ans - 4, k * k]
+    mistakes = [(4 * n, "count the corner cells twice"), (n * n, "forget to take away the black square"),
+                (ans - 4, "forget the 4 corner cells"), (k * k, "count the black cells"),
+                (white("framed", k - 1), "stop one diagram too early"), (white("framed", k + 1), "go one diagram too far")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_show("framed", ks), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("framed", ks), k - ks[-1])))
 
 
-@variant(difficulty=2, rungs=("harder", "harder"))
+@variant(difficulty=2, rungs=("harder", "harder"),
+         key_idea="Find the rule from the number of the diagram, side 2 × k + 1 with k × k black, instead of drawing every diagram.")
 def far_diagram(rng, harder):
     """Jump further ahead: the 5th or 6th diagram."""
     m = rng.choice([6, 7]) if harder else rng.choice([5, 6])
@@ -141,15 +149,16 @@ def far_diagram(rng, harder):
             f"{ordinal(m)} diagram have?")
     sol = (f"Diagram number k is (2k + 1) × (2k + 1) with k × k black cells. The {ordinal(m)}: "
            f"{n} × {n} − {m} × {m} = {n * n} − {m * m} = {ans}.")
-    mistakes = [n * n,                          # forgot to take away the black cells
-                white("dots", m - 1), white("dots", m + 1),   # one diagram too early / too late
-                (2 * m) ** 2 - m * m]           # side 2k instead of 2k + 1
+    mistakes = [(n * n, "forget to take away the black cells"), (white("dots", m - 1), "stop one diagram too early"),
+                (white("dots", m + 1), "go one diagram too far"),
+                ((2 * m) ** 2 - m * m, f"make the side 2 × {m} instead of 2 × {m} + 1"), (m * m, "count the black cells")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", [1, 2, 3]), m - 3)))
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Find how the side and the black square grow with the number of the diagram, then use that rule.")
 def black_and_total(rng, harder):
     """How many black cells / cells in all in a later diagram?"""
     m = rng.choice([5, 6, 8]) if harder else rng.choice([4, 5])
@@ -159,14 +168,19 @@ def black_and_total(rng, harder):
     text = (f"The diagrams below are the 1st, 2nd and 3rd of a pattern. How many "
             f"{'cells in all' if ask_total else 'black cells'} will the {ordinal(m)} diagram have?")
     sol = (f"The {ordinal(m)} diagram is {n} × {n} = {n * n} cells, with {m} × {m} = {m * m} black ones.")
-    mistakes = ([m * m, (n - 1) ** 2, (n + 1) ** 2, n * 4, n * n - m * m] if ask_total
-                else [2 * m, m * m + 1, (m - 1) ** 2, (m + 1) ** 2, n])
-    choices, ai = numeric_choices(ans, [x for x in mistakes if x != ans], rng, lo=1)
+    mistakes = ([(m * m, "count only the black cells"), ((n - 1) ** 2, "make the side one cell too short"),
+                 ((n + 1) ** 2, "make the side one cell too long"), (n * 4, "count only the border"),
+                 (n * n - m * m, "count only the white cells")] if ask_total
+                else [(2 * m, "double the number of the diagram instead of multiplying it by itself"),
+                      ((m - 1) ** 2, "stop one diagram too early"), ((m + 1) ** 2, "go one diagram too far"),
+                      (n, "give the side of the diagram"), (n * n - m * m, "count the white cells")])
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", [1, 2, 3], "all" if ask_total else "black"), m - 3)))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Work out the white cells of the diagrams one after another until you reach the number you want.")
 def which_diagram(rng, harder):
     """Reverse: which diagram has W white cells?"""
     fam = rng.choice(["dots", "framed"]) if harder else "dots"
@@ -178,7 +192,8 @@ def which_diagram(rng, harder):
     sol = (f"Try the diagrams one by one: the {ordinal(m)} is {n} × {n} = {n * n} cells with {len(b)} black, "
            f"so {W} white.")
     vals = sorted({m} | set(rng.sample([v for v in range(max(4, m - 3), m + 5) if v != m], 4)))
-    labels = [f"the {ordinal(v)}" for v in vals]
+    labels = Choices([f"the {ordinal(v)}" for v in vals],
+                     {i: f"miss that the {ordinal(v)} diagram has {white(fam, v)} white cells" for i, v in enumerate(vals) if v != m})
     return Question(text=text, figure=_show(fam, [1, 2, 3], captions=False), choices=labels,
                     answer=vals.index(m), solution=sol,
                     check=lambda i: extend(counts(fam, [1, 2, 3]), vals[i] - 3) == W)

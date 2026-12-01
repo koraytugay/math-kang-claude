@@ -10,6 +10,7 @@ square too many or in the wrong place.
 """
 from itertools import combinations
 
+from kangaroo.choices import Choices
 from kangaroo import Question, numeric_choices, text_choices, value_check, variant
 from kangaroo.figures import GREY, row
 from kangaroo.polyomino import (can_tile, draw_shape, makes_rectangle, neighbours, normalize,
@@ -21,7 +22,7 @@ META = {
     "topics": ["spatial", "geometry"],
     "keywords": ["completing a rectangle", "pieces that fit"],
     "sticker": ("🪟", "Rectangle fixer"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NOTE = "Pieces may be turned and flipped over."
@@ -109,7 +110,8 @@ def _show(p, rng):
     return rng.choice(orientations(p, flip=False))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Imagine the rectangle around the grey piece: the missing part has an exact shape and size, and the right piece may be turned.")
 def complete_rectangle(rng, harder):
     """The original."""
     for _ in range(200):
@@ -139,12 +141,21 @@ def complete_rectangle(rng, harder):
            f"or in the wrong place.")
     shown = [_show(o, rng) for o in opts]
     return Question(text=text, figure=draw_shape(normalize(given), scale=13, fill=GREY),
-                    choices=[f"piece {c}" for c in "ABCDE"], answer=k_ans,
-                    choice_figures=[draw_shape(o, scale=12) for o in shown], solution=sol,
+                    choices=Choices([f"piece {c}" for c in "ABCDE"], {i: _off_by(o, good) for i, o in enumerate(opts) if i != k_ans}),
+                    answer=k_ans, choice_figures=[draw_shape(o, scale=12) for o in shown], solution=sol,
                     check=lambda i: makes_rectangle(given, shown[i]))
 
 
-@variant(difficulty=1)
+def _off_by(piece, good):
+    """How a near-miss piece differs from the right one."""
+    d = len(piece) - len(good)
+    if d:
+        return f"miss that this piece has {abs(d)} square{'' if abs(d) == 1 else 's'} too {'many' if d > 0 else 'few'}"
+    return "miss that one square of this piece is in the wrong place"
+
+
+@variant(difficulty=1,
+         key_idea="Draw the smallest rectangle around the piece, count its squares, and take away the grey ones.")
 def squares_missing(rng, harder):
     """How many squares does the missing piece have? (Smallest rectangle around the piece.)"""
     while True:
@@ -159,7 +170,9 @@ def squares_missing(rng, harder):
     text = (f"Tom wants to add one more piece to the grey piece to make the smallest possible rectangle.")
     after = "How many little squares must that piece have?"
     sol = f"The smallest rectangle around the grey piece is {w} × {h} = {w * h} squares. {w * h} − {len(given)} = {ans}."
-    mistakes = [len(given), w * h, (w + 1) * h - len(given), ans + 1, ans - 1, 2 * (w + h)]
+    mistakes = [(len(given), "count the squares of the grey piece"), (w * h, "count all the squares of the rectangle"),
+                ((w + 1) * h - len(given), "make the rectangle one column too wide"),
+                (w * (h + 1) - len(given), "make the rectangle one row too tall"), (2 * (w + h), "work out the perimeter")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     g = normalize(given)
     smallest = min(W * H for W in range(1, 3 * w) for H in range(1, 3 * h)
@@ -168,7 +181,8 @@ def squares_missing(rng, harder):
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, smallest - len(g)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count first: the two pieces together must fill a whole rectangle; then check that they fit without gaps.")
 def two_make_rectangle(rng, harder):
     """Four pieces, no grey piece: which two together make a rectangle?"""
     for _ in range(300):
@@ -189,7 +203,7 @@ def two_make_rectangle(rng, harder):
     else:
         raise RuntimeError("no puzzle found")
     good = good[0]
-    labels = [f"{i + 1} and {j + 1}" for i, j in pairs if (i, j) != good]
+    labels = [(f"{i + 1} and {j + 1}", "miss that these two pieces leave a gap or stick out") for i, j in pairs if (i, j) != good]
     choices, ai = text_choices(f"{good[0] + 1} and {good[1] + 1}", labels, rng)
     shown = [_show(p, rng) for p in pieces]
     figs = [draw_shape(p, scale=12, fill=GREY, label=str(i + 1)) for i, p in enumerate(shown)]
@@ -206,7 +220,8 @@ def _two_copies_ok(p):
     return any(can_tile(rect(w, n // w), [p, p]) for w in range(1, n + 1) if n % w == 0)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Two copies must fill a rectangle with no gaps: put them together in your head, turning one of them around.")
 def two_copies(rng, harder):
     """Two copies of which piece make a rectangle?"""
     n = 6 if harder else 5     # with 4 squares only two shapes fail, too few for 4 wrong options
@@ -233,6 +248,7 @@ def two_copies(rng, harder):
     sol = (f"Two copies have {2 * n} squares, so the rectangle is " + " or ".join(f"{a} × {b}" for a, b in sizes)
            + f". Only two copies of piece {'ABCDE'[k]} fit together like that.")
     shown = [_show(o, rng) for o in opts]
-    return Question(text=text, choices=[f"piece {c}" for c in "ABCDE"], answer=k,
+    copies = {i: "miss that two copies of this piece leave a gap or stick out" for i in range(5) if i != k}
+    return Question(text=text, choices=Choices([f"piece {c}" for c in "ABCDE"], copies), answer=k,
                     choice_figures=[draw_shape(o, scale=12) for o in shown], solution=sol,
                     check=lambda i: makes_rectangle(shown[i], shown[i]))

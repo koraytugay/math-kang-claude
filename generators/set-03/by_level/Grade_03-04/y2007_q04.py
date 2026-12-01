@@ -11,6 +11,7 @@ that is bigger but not the first.
 """
 from itertools import product
 
+from kangaroo.choices import Choices
 from kangaroo import Question, numeric_choices, value_check, variant
 from kangaroo.choices import number_in
 
@@ -20,7 +21,7 @@ META = {
     "topics": ["arithmetic", "patterns", "logic"],
     "keywords": ["digit sum", "next number"],
     "sticker": ("🔢", "Digit sum star"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 
@@ -56,7 +57,8 @@ def _plus(n):
     return " + ".join(str(n))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="To keep the digit sum and go up a little, take 1 from a digit on the right and add it to the digit just left of it.")
 def next_same_sum(rng, harder):
     """The original."""
     n = rng.randint(1000, 9899) if harder else rng.randint(100, 989)
@@ -77,7 +79,8 @@ def next_same_sum(rng, harder):
                     check=lambda i: first_from(n + 1, number_in(choices[i]), s, 1))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Add up the digits of every option, one by one, and compare each total with the digit sum you want.")
 def which_same_sum(rng, harder):
     """Which of these numbers has the same digit sum as n?"""
     n = rng.randint(1000, 9999) if harder else rng.randint(100, 999)
@@ -89,11 +92,14 @@ def which_same_sum(rng, harder):
     vals = sorted(wrong + [m])
     text = f"Which number has the same sum of digits as {n}?"
     sol = f"{_plus(n)} = {s} and {_plus(m)} = {s}. The others add up to {s - 1} or {s + 1}."
-    return Question(text=text, choices=[str(v) for v in vals], answer=vals.index(m), solution=sol,
+    choices = Choices([str(v) for v in vals], {i: f"miss that the digits of {v} add up to {dsum(v)}, not {s}"
+                                               for i, v in enumerate(vals) if v != m})
+    return Question(text=text, choices=choices, answer=vals.index(m), solution=sol,
                     check=lambda i: vals[i] != n and digit_total(vals[i]) == s)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="For the smallest number, use as few digits as possible and put the biggest digits at the end, on the right.")
 def smallest_with_sum(rng, harder):
     """Smallest number whose digits add up to s - put the big digits at the end."""
     s = rng.randint(19, 30) if harder else rng.randint(10, 20)
@@ -112,7 +118,8 @@ def smallest_with_sum(rng, harder):
                     check=lambda i: first_from(1, number_in(choices[i]), s, 1))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="To keep the digit sum and go down a little, move 1 from a digit on the left to the digit just right of it.")
 def before_same_sum(rng, harder):
     """Reverse direction: the last number before n with the same digit sum."""
     while True:      # n must not be the smallest number with its digit sum
@@ -132,7 +139,8 @@ def before_same_sum(rng, harder):
                     check=lambda i: number_in(choices[i]) < n and first_from(n - 1, number_in(choices[i]), s, -1))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="List the numbers in order, from the smallest, so you do not miss any or count one twice.")
 def count_with_sum(rng, harder):
     """How many two-digit (or three-digit) numbers have digit sum s?"""
     if harder:

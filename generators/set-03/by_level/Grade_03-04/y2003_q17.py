@@ -23,7 +23,7 @@ META = {
     "topics": ["counting", "logic", "patterns"],
     "keywords": ["bar code", "alternating rows"],
     "sticker": ("🦓", "Bar code reader"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Mia", "Leo", "Sara", "Tom", "Nina", "Omar"]
@@ -65,7 +65,8 @@ def _code(rng, harder, lo, hi):
     return n, black, white, d
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="When a row starts and ends with black, there is one more black bar than white; count them first.")
 def narrow_bars(rng, harder):
     """The original."""
     n, black, white, d = _code(rng, harder, 9, 21)
@@ -77,16 +78,18 @@ def narrow_bars(rng, harder):
     after = "How many narrow black bars are there?"
     sol = (f"Black is at both ends, so there are {black} black and {white} white bars. "
            f"Wide: {white} − {d} = {wide}. Narrow: {black} − {wide} = {narrow}.")
-    mistakes = [d,                      # forgot the extra black bar
-                wide, n // 2 - wide,    # used n ÷ 2 black bars
-                d + 2, black - d]
+    mistakes = [(d, "forget that there is one more black bar than white bars"),
+                (wide, "give the wide bars, not the narrow ones"),
+                (d + 2, "count two more black bars than white bars"), (black - d, f"take {d} away from the black bars"),
+                (black, "count all the black bars"), (white, "count the white bars")]
     choices, ai = numeric_choices(narrow, mistakes, rng, lo=0)
     return Question(text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1]))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="A fence that starts and ends with a post has one more post than boards.")
 def fence(rng, harder):
     """Posts and boards: one more post than boards."""
     n = rng.choice(range(11, 41, 2) if harder else range(7, 25, 2))
@@ -99,13 +102,17 @@ def fence(rng, harder):
     after = f"How many {ask} are there?"
     sol = (f"Post, board, post, ..., post: there is one more post than boards. "
            f"{n} = {posts} + {posts - 1}, so {posts} posts and {posts - 1} boards.")
-    mistakes = [n // 2, posts + 1, posts - 1, posts, n, n // 2 + 2]
+    mistakes = ([(posts - 1, "give the boards instead of the posts"), (posts + 1, "count two more posts than boards")]
+                if ask == "posts" else
+                [(posts, "give the posts instead of the boards"), (posts - 2, "count two more posts than boards")]
+                ) + [(n, "count all the pieces"), (n + 1, "count all the pieces and one more post")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, lay_out(n)[0] if ask == "posts" else lay_out(n)[1]))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Find how many black and white bars there are first: starting and ending with black means one more black.")
 def wide_bars(rng, harder):
     """Ask for the wide bars instead - now the length really matters."""
     n, black, white, d = _code(rng, harder, 11, 25)
@@ -114,14 +121,17 @@ def wide_bars(rng, harder):
             f"end. Each black bar is wide or narrow. There are {d} more white bars than wide black bars.")
     after = "How many wide black bars are there?"
     sol = f"There are {black} black and {white} white bars. Wide: {white} − {d} = {wide}."
-    mistakes = [black - d, white + d, n // 2 - d + 1, wide - 1, d + 1, black - wide]
+    mistakes = [(black - d, f"take {d} away from the black bars instead of the white ones"),
+                (white + d, f"add the {d} instead of taking it away"), (d + 1, "give the narrow bars, not the wide ones"),
+                (white, "count all the white bars"), (black, "count all the black bars")]
     choices, ai = numeric_choices(wide, mistakes, rng, lo=0)
     return Question(text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[0]))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Starting and ending with red means one more red bead than blue; find those numbers before you use the clue.")
 def necklace(rng, harder):
     """Same structure, different story: beads on a string."""
     n, red, blue, d = _code(rng, harder, 11, 25)
@@ -136,13 +146,18 @@ def necklace(rng, harder):
     ans = small if ask_small else big
     sol = (f"There are {red} red and {blue} blue beads. Big red: {blue} − {d} = {big}. "
            + (f"Small red: {red} − {big} = {small}." if ask_small else ""))
-    mistakes = ([d, big, small + 1, n // 2 - big] if ask_small else [small, red - d, big + 1, n // 2 - d])
+    mistakes = ([(d, "forget that there is one more red bead than blue beads"), (big, "give the big beads, not the small ones"),
+                 (small + 1, "count two more red beads than blue beads"), (red, "count all the red beads")]
+                if ask_small else
+                [(small, "give the small beads, not the big ones"), (red - d, f"take {d} away from the red beads instead of the blue ones"),
+                 (blue + d, f"add the {d} instead of taking it away"), (blue, "count all the blue beads")])
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1 if ask_small else 0]))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Look at both ends: starting black and ending white means the bars come in pairs, as many black as white.")
 def ends_differ(rng, harder):
     """Twist: starts black but ends white - now there are as many black bars as white."""
     n = rng.choice(range(14, 32, 2) if harder else range(10, 22, 2))
@@ -156,8 +171,9 @@ def ends_differ(rng, harder):
     after = "How many narrow black bars are there?"
     sol = (f"Starting black and ending white, the bars come in pairs: {black} black and {white} white. "
            f"Wide: {white} − {d} = {wide}. Narrow: {black} − {wide} = {narrow}.")
-    mistakes = [d + 1,                  # answered as if black were at both ends
-                wide, d - 1, d + 2, black - d - 1]
+    mistakes = [(d + 1, "think there is one more black bar, as if the code ended black"),
+                (wide, "give the wide bars, not the narrow ones"), (d - 1, "think there is one more white bar than black"),
+                (black, "count all the black bars")]
     choices, ai = numeric_choices(narrow, mistakes, rng, lo=0)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1]))

@@ -12,6 +12,7 @@ import math
 import re
 from itertools import product
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
 
 META = {
@@ -20,7 +21,7 @@ META = {
     "topics": ["logic", "counting"],
     "keywords": ["routes through forks", "counting routes"],
     "sticker": ("🛤️", "Route finder"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Zita", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -80,7 +81,8 @@ def _fmt(group):
     return ", ".join(map(str, group[:-1])) + " and " + str(group[-1])
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="A route takes exactly one branch at every fork, so a good list has one number from each fork.")
 def which_group(rng, harder):
     """The original."""
     k = 4 if harder else 3
@@ -93,7 +95,10 @@ def which_group(rng, harder):
         g[j] = [b for b in forks[i] if b != g[i]][0]
         wrong.add(tuple(sorted(g)))
     good_t = tuple(sorted(good))
-    opts = [_fmt(list(w)) for w in wrong]
+    def same_fork(w):
+        a, b = next(f for f in forks if all(x in w for x in f[:2]))[:2]
+        return f"miss that {a} and {b} are on the same fork"
+    opts = [(_fmt(list(w)), same_fork(w)) for w in wrong]
     name = rng.choice(NAMES)
     text = f"{name} walks along the road from left to right and writes down every number on the way."
     after = f"Which group of numbers could {name} have written?"
@@ -105,7 +110,8 @@ def which_group(rng, harder):
                     answer=ai, solution=sol, check=lambda i: tuple(numbers_in(choices[i])) in walks)
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Every choice at one fork can go with every choice at the next, so multiply the numbers of branches.")
 def how_many_routes(rng, harder):
     """How many different groups of numbers can be written?"""
     k = rng.choice([3, 4] if harder else [2, 3])
@@ -117,14 +123,17 @@ def how_many_routes(rng, harder):
     after = f"How many different groups of numbers can {name} write?"
     sol = (f"The forks have {', '.join(map(str, sizes))} branches; every choice can go with "
            f"every other: {' × '.join(map(str, sizes))} = {ans}.")
-    mistakes = [sum(sizes), k, 2 * k, ans + 2, ans // 2]     # added the choices, or counted forks
+    mistakes = [(sum(sizes), "add the branches instead of multiplying"), (k, "count the forks"),
+                (ans // sizes[-1], "forget the last fork"), (2 ** k, "think every fork has 2 branches"),
+                (ans * 2, "count one fork too many")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=road_pic(forks, name), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, len(all_ways(forks))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="You must take one branch at each fork, so look at the forks one at a time and pick the bigger number there.")
 def largest_sum(rng, harder):
     """Largest possible total of the numbers written."""
     k = 4 if harder else 3
@@ -136,9 +145,10 @@ def largest_sum(rng, harder):
     after = f"What is the biggest total {name} can get?"
     sol = f"Take the bigger number at every fork: {' + '.join(map(str, best))} = {ans}."
     two_big = sorted(sum(forks, []), reverse=True)[:k]
-    mistakes = [sum(two_big),                       # biggest numbers, ignoring the forks
-                sum(sum(f) for f in forks),         # all the numbers
-                sum(min(f) for f in forks), ans - 1]
+    mistakes = [(sum(two_big), "take the biggest numbers, even two from the same fork"),
+                (sum(sum(f) for f in forks), "add all the numbers"), (sum(min(f) for f in forks), "take the smaller number at every fork"),
+                (ans - max(forks[0]) + min(forks[0]), "take the smaller number at the first fork"),
+                (ans - max(forks[-1]) + min(forks[-1]), "take the smaller number at the last fork")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=road_pic(forks, name), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
@@ -152,7 +162,8 @@ def _all_routes(forks):
     return routes
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="List the totals route by route: one number from each fork, then add them.")
 def impossible_total(rng, harder):
     """Which total can she not get?"""
     for _ in range(300):
@@ -175,11 +186,13 @@ def impossible_total(rng, harder):
                      for s in sorted(good))
     sol = f"{ways}. No route gives {bad}."
     return Question(text=text, figure=road_pic(forks, name), after_figure=after,
-                    choices=[str(v) for v in vals], answer=vals.index(bad), solution=sol,
+                    choices=Choices([str(v) for v in vals], {i: f"miss the route that gives {v}" for i, v in enumerate(vals) if v != bad}),
+                    answer=vals.index(bad), solution=sol,
                     check=lambda i: vals[i] not in {sum(r) for r in all_ways(forks)})
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Try the routes one by one, one number from each fork, until the total is right; then look at the second fork.")
 def which_branch(rng, harder):
     """Reverse: the total is known - which number did she see at the middle fork?"""
     for _ in range(500):
@@ -206,5 +219,7 @@ def which_branch(rng, harder):
     after = f"Which number did {name} see at the second fork?"
     sol = f"Only one route gives {t}: {' + '.join(map(str, route))} = {t}. At the second fork: {ans}."
     return Question(text=text, figure=road_pic(forks, name), after_figure=after,
-                    choices=[str(v) for v in vals], answer=vals.index(ans), solution=sol,
+                    choices=Choices([str(v) for v in vals], {i: f"miss that with {v} the total cannot be {t}" if v in forks[j]
+                                                            else "pick a number from another fork" for i, v in enumerate(vals) if v != ans}),
+                    answer=vals.index(ans), solution=sol,
                     check=lambda i: {r[1] for r in all_ways(forks) if sum(r) == t} == {vals[i]})

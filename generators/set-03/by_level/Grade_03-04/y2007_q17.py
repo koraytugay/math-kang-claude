@@ -19,7 +19,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["painted cube", "cube counting"],
     "sticker": ("🖌️", "Cube painter"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 WORD = {0: "no", 1: "exactly 1", 2: "exactly 2", 3: "exactly 3"}
@@ -48,7 +48,8 @@ def _formula(n, k):
             0: f"{n - 2} × {n - 2} × {n - 2} = {(n - 2) ** 3}"}[k]
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Cubes with 2 painted faces sit on the edges between the corners, and a cube has 12 edges.")
 def two_faces(rng, harder):
     """The original."""
     n = rng.choice([4, 5]) if harder else 3
@@ -58,14 +59,18 @@ def two_faces(rng, harder):
     after = "How many of the small cubes have exactly 2 painted faces?"
     sol = f"They sit {WHERE[2]}. {_formula(n, 2)[0].upper() + _formula(n, 2)[1:]}."
     others = painted_counts(n, n, n)
-    mistakes = [others[3], others[1], 4 * (n - 2), 6 * (n - 2), 12 * n, 8 * (n - 2)]
+    mistakes = [(others[3], "count the corner cubes"), (others[1], "count the cubes with one painted face"),
+                (4 * (n - 2), "count only 4 of the 12 edges"), (6 * (n - 2), "count only 6 of the 12 edges"),
+                (12 * n, "count whole edges, corners too"), (8 * (n - 2), "count only 8 of the 12 edges"),
+                (12, "count one cube on each edge")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(n, n, n), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, with_paint(block(n, n, n), 2)))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Only the corner cubes have 3 painted faces, and every cube has 8 corners, however big it is.")
 def always_eight(rng, harder):
     """Three painted faces: always the 8 corners, whatever the size."""
     n = rng.choice([5, 6, 8, 10]) if harder else rng.choice([3, 4, 5])
@@ -73,14 +78,16 @@ def always_eight(rng, harder):
             f"also underneath, and then taken apart.")
     after = "How many small cubes have exactly 3 painted faces?"
     sol = "Only the corner cubes have 3 painted faces, and a cube always has 8 corners, however big it is."
-    mistakes = [12, 6, 24, 4 * n, 3 * n]      # edges, faces, or "grows with the cube"
+    mistakes = [(12, "count the edges instead of the corners"), (6, "count the faces instead of the corners"),
+                (24, "count the painted faces of the corner cubes"), (4 * n, "think the number grows with the size of the cube"), (3 * n, "think the number grows with the size of the cube")]
     choices, ai = numeric_choices(8, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(n, n, n) if n <= 5 else None, after_figure=after,
                     choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, with_paint(block(n, n, n), 3)))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Sort the small cubes by where they sit, and remember the edges and faces of a brick are not all the same size.")
 def painted_brick(rng, harder):
     """A brick (not a cube): edges have different lengths."""
     a, b, c = sorted((rng.randint(2, 4), rng.randint(3, 5), rng.randint(2, 4)) if not harder
@@ -97,9 +104,14 @@ def painted_brick(rng, harder):
     else:
         sol = (f"The middle part of each face: 2 × ({a - 2} × {b - 2} + {a - 2} × {c - 2} + {b - 2} × "
                f"{c - 2}) = {ans}.")
-    mistakes = [counts[3 - k] if 3 - k != k else -1, counts[3], counts[0], 12 * (min(a, b, c) - 2),
-                ans + 4, ans - 4]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m >= 0 and m != ans], rng, lo=0)
+    mistakes = [(counts[3 - k], f"count the cubes with {WORD[3 - k]} painted face{'s' if 3 - k > 1 else ''}"),
+                (counts[3], "count the corner cubes"), (counts[0], "count the cubes inside"),
+                (12 * (min(a, b, c) - 2), "use the shortest length for every edge"),
+                (12 * (max(a, b, c) - 2), "use the longest length for every edge")] + (
+                [(4 * (a + b + c), "count whole edges, corners too")] if k == 2 else
+                [(2 * (a * b + a * c + b * c), "count every square on the outside"),
+                 ((a - 2) * (b - 2) + (a - 2) * (c - 2) + (b - 2) * (c - 2), "count only three of the six faces")])
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, with_paint(block(a, b, c), k)))
@@ -116,7 +128,8 @@ def _no_bottom_counts(n):
     return out
 
 
-@variant(difficulty=2, rungs=("harder", "harder"))
+@variant(difficulty=2, rungs=("harder", "harder"),
+         key_idea="Think about which faces of each small cube were really painted: the bottom of the big cube was not.")
 def not_underneath(rng, harder):
     """Painted while standing on the table - the bottom stays unpainted."""
     n = rng.choice([4, 5]) if harder else 3
@@ -134,14 +147,19 @@ def not_underneath(rng, harder):
         sol = (f"Top edges without their corners: 4 × {n - 2} = {4 * (n - 2)} (top and one side). Upright "
                f"edges without the top corner: 4 × {n - 1} = {4 * (n - 1)} (two sides; the bottom corners "
                f"count here because their bottom is not painted). Total {counts[2]}.")
-    mistakes = [full[k], full[k] - 4, ans + 4, ans - 2, 8]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0 and m != ans], rng, lo=1)
+    mistakes = [(full[k], "count as if the bottom were painted too")] + (
+                [(4 * (n - 2), "count only the top edges"), (4 * (n - 1), "count only the upright edges"),
+                 (8 * (n - 2), "count the upright edges without their bottom corners")] if k == 2 else
+                [(12, "count the edges instead of the corners"), (6, "count the faces instead of the corners"),
+                 (4 * n, "count whole top edges, corners too"), (4 * (n - 2) + 4, "count the top edges together with the top corners")])
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(n, n, n), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, with_paint(block(n, n, n), k, skip=[(0, 0, -1)])))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Cubes with 2 painted faces sit on the 12 edges between the corners: share them out over the edges, then add the corners.")
 def how_big(rng, harder):
     """Reverse: from the number of 2-face cubes back to the size of the cube."""
     n = rng.randint(4, 7) if harder else rng.randint(3, 5)
@@ -155,8 +173,11 @@ def how_big(rng, harder):
     sol = (f"A cube has 12 edges, so each edge has {two} ÷ 12 = {n - 2} cubes between its corners. "
            f"With the 2 corners, an edge is {n} cubes long" + (f", and the cube has {n} × {n} × {n} = {n ** 3}."
                                                              if ask_total else "."))
-    mistakes = ([(n - 1) ** 3, (n + 1) ** 3, (n - 2) ** 3, two * 2, n * n * 6] if ask_total
-                else [n - 2, n - 1, n + 1, two // 6, two // 4])
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0 and m != ans], rng, lo=1)
+    mistakes = ([((n - 1) ** 3, "add only one corner to each edge"), ((n - 2) ** 3, "forget the corners at the ends of each edge"),
+                 (n * n * 6, "count the squares on the outside"), (n * n, "count only one face")] if ask_total
+                else [(n - 2, "forget the corners at the ends of each edge"), (n - 1, "add only one corner"),
+                      (two // 6, "divide by the 6 faces instead of the 12 edges"), (two // 4, "divide by 4 instead of 12"),
+                      (two // 8 if two % 8 == 0 else -1, "divide by the 8 corners instead of the 12 edges")])
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, (lambda m: m ** 3 if ask_total else m)(only(m for m in range(2, 12) if with_paint(block(m, m, m), 2) == two))))
