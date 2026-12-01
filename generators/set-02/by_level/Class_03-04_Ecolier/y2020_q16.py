@@ -27,7 +27,7 @@ META = {
     "keywords": ["stick squares", "four equal sides", "sticks that fit"],
     "sticker": ("🥢", "Stick squarer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Farid", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -82,12 +82,21 @@ def why_not(a, b, s, l):
     return "check only that the total length can be shared by 4"
 
 
+def sides_text(sides):
+    """'three sides are 3, one side is 1 + 1 + 1' - equal sides told together."""
+    groups = {}
+    for sd in sides:
+        key = " + ".join(map(str, sorted(sd, reverse=True)))
+        groups[key] = groups.get(key, 0) + 1
+    num = {1: "one side is", 2: "two sides are", 3: "three sides are", 4: "all four sides are"}
+    return ", ".join(f"{num[c]} {k}" for k, c in groups.items())
+
+
 def explain(a, b, s, l):
     total = s * a + l * b
     sides = square_sides(bag(a, b, s, l))
     if sides:
-        parts = "; ".join(" + ".join(map(str, sd)) if len(sd) > 1 else str(sd[0]) for sd in sides)
-        return f"{words(s, l)}: {total} cm, sides of {total // 4} cm ({parts})"
+        return f"{words(s, l)}: {total} cm, so each side is {total // 4} cm: {sides_text(sides)}"
     if total % 4:
         return f"{words(s, l)}: {total} cm, not 4 equal sides"
     return f"{words(s, l)}: {total} cm, sides of {total // 4} cm, but the sticks do not fit"
@@ -156,10 +165,10 @@ def which_square(rng, a, b, diff, trap=True, smax=7, lmax=6):
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
 
 
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "harder"))
 def contest_sticks(rng, harder):
-    """The contest question: 1 cm and 3 cm sticks (2 cm and 5 cm when harder), which set makes a square?"""
-    a, b = (1, 3) if not harder else (2, 5)
+    """The contest question: 1 and 3 cm sticks (or 1 and 2, 2 and 3; 2 and 5 cm when harder), which set makes a square?"""
+    a, b = rng.choice([(1, 3), (1, 3), (2, 3), (1, 2)]) if not harder else (2, 5)
     return which_square(rng, a, b, 1, smax=10 if harder else 7, lmax=9 if harder else 6)
 
 
@@ -191,9 +200,9 @@ def _only_total(rng, a, b):
 
 @variant(difficulty=2, rungs=("aligned", "harder"))
 def other_sticks(rng, harder):
-    """Other stick lengths (1 and 2, 2 and 3, 1 and 4; 3 and 4, 2 and 7 when harder): the same two checks."""
-    a, b = rng.choice([(3, 4), (2, 7)]) if harder else rng.choice([(1, 4), (2, 3), (1, 2)])
-    return which_square(rng, a, b, 2, smax=10 if harder else 7, lmax=9 if harder else 6)
+    """Other stick lengths and more sticks (1 and 4, 1 and 5; 2 and 7, 3 and 5 when harder): the same two checks."""
+    a, b = rng.choice([(2, 7), (3, 5)]) if harder else rng.choice([(1, 4), (1, 5)])
+    return which_square(rng, a, b, 2, smax=12 if harder else 10, lmax=10 if harder else 8)
 
 
 @variant(difficulty=3)
@@ -218,29 +227,35 @@ def cannot_make(rng, harder):
 
 
 @variant(difficulty=3)
-def fewest_sticks(rng, harder):
-    """A different question: a square with a given side - how few sticks can he use?"""
-    a, b = (1, 3) if not harder else rng.choice([(2, 5), (2, 3), (1, 4)])
+def how_many_more(rng, harder):
+    """Both checks backwards: how many more short sticks make a square with ALL the sticks?"""
+    a, b = (1, 3) if not harder else rng.choice([(1, 4), (2, 3), (2, 5)])
     name = rng.choice(NAMES)
-    while True:
-        side = rng.choice(range(5, 12) if not harder else range(7, 16))
-        per = [l + (side - l * b) // a for l in range(side // b + 1) if (side - l * b) % a == 0]
-        if per and side % b:
-            break
-    best = min(per) * 4
-    mistakes = [(min(per), "count the sticks for one side only"),
-                *([((side // a) * 4, "use only short sticks")] if side % a == 0 else []),
-                (best + 4, "use one short stick too many on each side")]
-    choices, ai = numeric_choices(best, mistakes, rng, lo=4)
-    text = (f"{name} has lots of short sticks, measuring {cm(a)}, and long sticks, measuring {cm(b)}. "
-            f"{name} wants to make a square with sides of {cm(side)}, without breaking or overlapping the sticks."
-            f"\n\nWhat is the smallest number of sticks {name} can use?")
-    lb = max(l for l in range(side // b + 1) if (side - l * b) % a == 0 and l + (side - l * b) // a == min(per))
-    sol = (f"Use as many long sticks as fit exactly: one side of {cm(side)} is {lb} long and "
-           f"{(side - lb * b) // a} short ({lb} x {b} + {(side - lb * b) // a} x {a} = {side}), so {min(per)} sticks. "
-           f"Four sides: {best} sticks.")
+    for _ in range(2000):
+        s, l = rng.randint(0, 6), rng.randint(1, 6)
+        if square_sides(bag(a, b, s, l)):
+            continue
+        need = next((x for x in range(1, 13) if square_sides(bag(a, b, s + x, l))), None)
+        first_total = next((x for x in range(1, 13) if ((s + x) * a + l * b) % 4 == 0), None)
+        if need and 2 <= need <= 9 and (harder or rng.random() < 0.6 or first_total != need):
+            if first_total != need or rng.random() < 0.4:
+                break
+    else:
+        raise RuntimeError("no sticks found")
+    mistakes = [(first_total, "only make the total length share by 4, without checking that the sticks fit"),
+                (need + 4, "add one more short stick to every side"),
+                (need - 1, "stop one stick too early")]
+    choices, ai = numeric_choices(need, mistakes, rng, lo=1)
+    total = (s + need) * a + l * b
+    sides = square_sides(bag(a, b, s + need, l))
+    have = (f"{s} short {'stick' if s == 1 else 'sticks'} and " if s else "") + f"{l} long {'stick' if l == 1 else 'sticks'}"
+    text = (f"{name} has {have}. Short sticks measure {cm(a)} and long sticks "
+            f"measure {cm(b)}. {name} can get more short sticks.\n\nWhat is the smallest number of short sticks "
+            f"{name} must add to make a square using all the sticks, without breaking or overlapping them?")
+    sol = (f"With {need} more short sticks the total is {total} cm, so each side is {total // 4} cm: "
+           f"{sides_text(sides)}. With fewer it does not work: the total does not share by 4, or the sticks do not fit.")
 
-    def fewest():   # brute force: every number of long and short sticks for one side
-        return 4 * min(l + s for l in range(side + 1) for s in range(side + 1) if l * b + s * a == side)
+    def smallest():   # brute force: try 1, 2, 3, ... more short sticks
+        return next(x for x in range(1, 30) if square_sides(bag(a, b, s + x, l)))
     return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
-                    check=value_check(choices, fewest()))
+                    check=value_check(choices, smallest()))

@@ -29,7 +29,7 @@ META = {
     "keywords": ["fence poles", "one more post", "growing fence"],
     "sticker": ("🪵", "Fence builder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Lonneke", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -70,6 +70,24 @@ def figure(L, rails, high, max_px=None):
     return f.drawing()
 
 
+def ladder_pic(H, max_px=None):
+    """A ladder H metres tall: two sides of H poles each, and a rung (one pole) every metre, top and
+    bottom too. Drawn from the same pieces as fence(H, 2, 1), turned upright: rails -> sides, posts -> rungs."""
+    f = Fig(1.9, H + 0.2, max_px=max_px or 34 * (H + 0.2), margin=8)
+    t = 0.07
+    for kind, x, y in sorted(fence(H, 2, 1)):
+        if kind == "rail":                      # a side piece: from height x to x+1, on the left (y=1) or right (y=0)
+            f.rect(0.1 + (1 - y) - t, x + 0.1 + 0.012, 2 * t, 0.976, fill=WOOD, width=0.8)
+    for kind, x, y in sorted(fence(H, 2, 1)):
+        if kind == "post":                      # a rung at height x
+            f.rect(0.1 - 0.04, x + 0.1 - t, 1.08, 2 * t, fill=WOOD, width=0.8)
+    f.line((1.55, 0.1), (1.55, H + 0.1), width=0.7)
+    f.line((1.45, 0.1), (1.65, 0.1), width=0.7)
+    f.line((1.45, H + 0.1), (1.65, H + 0.1), width=0.7)
+    f.text(1.75, H / 2 + 0.1, m(H), anchor="start", size=10)
+    return f.drawing()
+
+
 def pole_pic():
     f = Fig(1, 0.14, max_px=40, margin=3)
     f.rect(0, 0, 1, 0.14, fill=WOOD, width=0.8)
@@ -105,7 +123,12 @@ def solve_text(L, rails, high):
 def how_many_poles(rng, harder):
     """The contest question: the picture shows a short fence (2 rails, posts 2 high), how many for a longer one?"""
     L0 = rng.choice([3, 4, 5])
-    L = rng.choice(range(15, 31) if harder else [x for x in range(8, 13) if x != L0 * 2] or [10])
+    if harder:
+        L = rng.choice(range(15, 31))
+    elif rng.random() < 0.4:
+        L = 2 * L0                              # "double the picture" is the most tempting mistake
+    else:
+        L = rng.choice([x for x in range(7, 13) if x != L0])
     name = rng.choice(NAMES)
     ans = 2 * L + 2 * (L + 1)                  # rails + posts; the check counts the drawn pieces
     choices, ai = numeric_choices(ans, count_mistakes(L, 2, 2, L0), rng, lo=1)
@@ -195,3 +218,26 @@ def make_it_longer(rng, harder):
     new = fence(L, rails, high) - fence(L0, rails, high)
     return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=value_check(choices, len(new)))
+
+
+@variant(difficulty=2, rungs=("aligned", "harder"))
+def ladder(rng, harder):
+    """The same idea in another place: a ladder - the sides grow by one pole per metre, and there is one
+    more rung than metres."""
+    H0 = rng.choice([2, 3])
+    H = rng.choice(range(14, 26) if harder else [x for x in range(5, 11) if x != H0])
+    name = rng.choice(NAMES)
+    ans = 2 * H + (H + 1)
+    shown = 3 * H0 + 1
+    mistakes = [(3 * H, "forget the extra rung at the end"), (2 * H + H - 1, "leave out the top and the bottom rung"),
+                (2 * H + 2 * (H + 1), "count each rung as two poles")]
+    if shown * H % H0 == 0:
+        mistakes.append((shown * H // H0, "scale up the picture, as if the poles grew in step with the height"))
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
+    text = (f"{name} builds a ladder using 1 metre long poles: two sides and a rung every metre, with a rung at the "
+            f"bottom and at the top. The picture shows a ladder that is {m(H0)} tall."
+            f"\n\nHow many poles does {name} need for a ladder that is {m(H)} tall?")
+    sol = (f"The two sides have {H} poles each: {2 * H}. The rungs are one more than the metres: {H + 1}. "
+           f"Together {ans} poles.")
+    return Question(text=text, figure=ladder_pic(H0), choices=choices, answer=ai, solution=sol, difficulty=2,
+                    check=value_check(choices, len(fence(H, 2, 1))))

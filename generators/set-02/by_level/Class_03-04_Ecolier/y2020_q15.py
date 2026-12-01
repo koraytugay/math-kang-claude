@@ -37,7 +37,7 @@ META = {
     "keywords": ["crown tokens", "matching sides", "turning tokens"],
     "sticker": ("🔷", "Token turner"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Amelie", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -212,6 +212,11 @@ def solution(p, t, intro):
         j = (j + step) % N
     ms = 1 if step == 1 else 4                       # the X token's side that touches the token before it
     k = (p["xm"] - ms) % 5
+    if len(chain) == 5:
+        return (f"{intro} Each token is turned the same amount more than the one before it, so the tokens repeat: "
+                f"the token 5 places round the crown looks exactly like the filled-in one, in the same position "
+                f"against the hole. X is where that token has {p['ans']}. (Going token by token, the shared sides "
+                f"have {', '.join(map(str, chain))} - the same answer.)").strip()
     return (f"{intro} Each token touches its neighbours with the two sides next to the side on the hole. Copy each "
             f"shared number to the next token and turn that token to fit. Going towards X, the "
             f"{'shared side has' if len(chain) == 1 else 'shared sides have'} {', '.join(map(str, chain))}. "
@@ -282,4 +287,27 @@ def one_number_known(rng, harder):
     sols = solve(t, {}, {(kj, km): kv})
     got = {value(t, s[p["xj"]], p["xm"]) for s in sols}
     return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=3,
+                    check=lambda i: got == {i + 1})
+
+
+@variant(difficulty=2, rungs=("aligned", "aligned"))
+def five_apart(rng, harder):
+    """The shortcut: the token 5 places round the crown is turned exactly like the filled-in one."""
+    t = CONTEST if not harder else [1] + rng.sample([2, 3, 4, 5], 4)
+    p = make(rng, t, rng.choice([1, 2]), 5)
+    name = rng.choice(NAMES)
+    turns = {j: p["turns_all"][j] for j in p["group"]}
+    fig = row([token_pic(t), crown_pic(t, turns, {(p["xj"], p["xm"]): "X"})], gap=14)
+    words = {1: "One token has", 2: "Two tokens have"}[len(p["group"])]
+    text = (f"{name} wants to build a crown using 10 copies of the token on the left. When two tokens share a "
+            f"side, the numbers on that side match. {words} already been placed."
+            f"\n\nWhich number goes in the triangle marked with an X?")
+    step = 1 if (p["xj"] - p["near"]) % N <= N // 2 else -1
+    wrong = {value(t, p["turns_all"][(p["xj"] - step) % N], p["xm"]): "count 4 tokens round instead of 5",
+             value(t, p["turns_all"][(p["xj"] + step) % N], p["xm"]): "count 6 tokens round instead of 5"}
+    choices, ai = fixed_options(p["ans"], wrong)
+    sol = solution(p, t, "")
+    sols = solve(t, turns, {})
+    got = {value(t, s[p["xj"]], p["xm"]) for s in sols}
+    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=lambda i: got == {i + 1})

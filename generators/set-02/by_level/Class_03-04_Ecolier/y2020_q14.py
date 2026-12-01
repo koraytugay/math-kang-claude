@@ -27,12 +27,16 @@ META = {
     "keywords": ["secret number", "same number from each", "compare totals"],
     "sticker": ("🤫", "Secret keeper"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Karin", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
 COUNT = {3: "three", 4: "four"}
 TIMES = {3: "three", 4: "four"}
+
+
+def cap(w):
+    return w[0].upper() + w[1:]
 
 
 def and_list(xs):
@@ -81,7 +85,7 @@ def make(rng, n, sec_range, res_range):
 
 
 # ------------------------------------------------------------------ questions
-def one_original(rng, n, s, results, diff, added=False):
+def one_original(rng, n, s, results, diff, added=False, story=0.0):
     name = rng.choice(NAMES)
     sign = 1 if added else -1
     orig = [r - sign * s for r in results]
@@ -89,20 +93,36 @@ def one_original(rng, n, s, results, diff, added=False):
     diff_tot = abs(total - sum(results))
     k = rng.randrange(n)
     correct = orig[k]
-    back = "subtract the secret number from a result instead of adding it back" if not added else \
-        "add the secret number to a result instead of taking it away"
+    stickers = rng.random() < story
+    if stickers:
+        back = ("take the stickers away again instead of adding them back" if not added else
+                "add the new stickers again instead of taking them away")
+    else:
+        back = ("subtract the secret number from a result instead of adding it back" if not added else
+                "add the secret number to a result instead of taking it away")
     mistakes = [(r + sign * s, back) for r in results]
-    mistakes += [(r, "pick one of the results") for r in results]
-    mistakes += [(r - sign * diff_tot, f"take the whole difference {diff_tot} as the secret number") for r in results]
+    mistakes += [(r, "pick one of the numbers at the end" if stickers else "pick one of the results") for r in results]
+    mistakes += [(r - sign * diff_tot, f"use the whole difference {diff_tot} instead of sharing it by {n}")
+                 for r in results]
     choices, ai = options(rng, correct, mistakes, set(orig))
     verb, word = ("adds", "to") if added else ("subtracts", "from")
-    text = (f"The sum of {COUNT[n]} numbers is {total}. {name} {verb} a secret number {word} each of these "
-            f"{COUNT[n]} numbers. {name} gets {and_list(results)} as the results."
-            f"\n\nWhich one of the following is one of the original {COUNT[n]} numbers?")
     more = "more" if added else "less"
-    sol = (f"The results add up to {' + '.join(map(str, results))} = {sum(results)}, which is {diff_tot} {more} than "
-           f"{total}. The secret number was {'added' if added else 'taken away'} {TIMES[n]} times: "
-           f"{diff_tot} ÷ {n} = {s}. The original numbers were {and_list(orig)}.")
+    if stickers:
+        did = ("each get the same number of new stickers" if added else
+               "each give away the same number of stickers")
+        text = (f"{cap(COUNT[n])} friends have {total} stickers together. They {did}. Now they have "
+                f"{and_list(results)} stickers."
+                f"\n\nWhich of these could be the number of stickers one of the friends had at the start?")
+        sol = (f"Now they have {' + '.join(map(str, results))} = {sum(results)}, which is {diff_tot} {more} than "
+               f"{total}. Each of the {COUNT[n]} friends {'got' if added else 'gave away'} the same number: "
+               f"{diff_tot} ÷ {n} = {s}. At the start they had {and_list(orig)}.")
+    else:
+        text = (f"The sum of {COUNT[n]} numbers is {total}. {name} {verb} a secret number {word} each of these "
+                f"{COUNT[n]} numbers. {name} gets {and_list(results)} as the results."
+                f"\n\nWhich one of the following is one of the original {COUNT[n]} numbers?")
+        sol = (f"The results add up to {' + '.join(map(str, results))} = {sum(results)}, which is {diff_tot} {more} "
+               f"than {total}. The secret number was {'added' if added else 'taken away'} {TIMES[n]} times: "
+               f"{diff_tot} ÷ {n} = {s}. The original numbers were {and_list(orig)}.")
     found = secrets(total, results, sign)
 
     def check(i):
@@ -115,7 +135,7 @@ def which_original(rng, harder):
     """The contest question: three numbers, a secret number taken from each."""
     s, results = make(rng, 3, range(5, 13) if harder else range(2, 6),
                       list(range(15, 60)) if harder else list(range(4, 30)))
-    return one_original(rng, 3, s, results, 1)
+    return one_original(rng, 3, s, results, 1, story=0.3)
 
 
 @variant(difficulty=2, rungs=("aligned", "harder"))
@@ -124,7 +144,7 @@ def secret_added(rng, harder):
     s, results = make(rng, 3, range(5, 13) if harder else range(2, 6),
                       list(range(20, 60)) if harder else list(range(8, 30)))
     results = [r + s for r in results]                       # keep the originals positive
-    return one_original(rng, 3, s, sorted(results, reverse=True), 2, added=True)
+    return one_original(rng, 3, s, sorted(results, reverse=True), 2, added=True, story=0.5)
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))
@@ -152,7 +172,7 @@ def four_numbers(rng, harder):
     """Four numbers: the total goes down by FOUR times the secret number."""
     s, results = make(rng, 4, range(4, 11) if harder else range(2, 6),
                       list(range(12, 50)) if harder else list(range(3, 25)))
-    return one_original(rng, 4, s, results, 3)
+    return one_original(rng, 4, s, results, 3, story=0.5)
 
 
 @variant(difficulty=3)
@@ -178,3 +198,29 @@ def find_the_sum(rng, harder):
     sums = {sum(r + x for r in results) for x in range(0, 100) if orig[k] - x == results[k]}
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=value_check(choices, sums.pop() if len(sums) == 1 else -1))
+
+
+@variant(difficulty=2, rungs=("aligned", "harder"))
+def missing_result(rng, harder):
+    """Turned round: the secret number and two of the results are known - what is the third result?"""
+    n = 3
+    s, results = make(rng, n, range(5, 13) if harder else range(2, 6),
+                      list(range(15, 60)) if harder else list(range(4, 30)))
+    total = sum(results) + n * s
+    name = rng.choice(NAMES)
+    k = rng.randrange(n)
+    known = [r for i, r in enumerate(results) if i != k]
+    ans = results[k]
+    mistakes = [(total - sum(known), "forget to take the secret number away"),
+                (total - sum(known) - s, "take the secret number away only once"),
+                (ans + s, "give the original number instead of the result"),
+                (total - sum(known) - 2 * s, "take the secret number away only twice")]
+    choices, ai = options(rng, ans, mistakes, set())
+    text = (f"The sum of three numbers is {total}. {name} subtracts the secret number {s} from each of these three "
+            f"numbers. Two of the results are {known[0]} and {known[1]}.\n\nWhat is the third result?")
+    sol = (f"Taking {s} from each of three numbers takes 3 x {s} = {3 * s} from the total, so the results add up to "
+           f"{total} - {3 * s} = {total - 3 * s}. The third result is {total - 3 * s} - {known[0]} - {known[1]} = {ans}.")
+    # brute force: every third result that makes the three original numbers add up to the total
+    fits = [x for x in range(0, total + 1) if (known[0] + s) + (known[1] + s) + (x + s) == total]
+    return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=2,
+                    check=value_check(choices, fits[0] if len(fits) == 1 else -1))

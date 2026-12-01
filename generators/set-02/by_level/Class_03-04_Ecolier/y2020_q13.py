@@ -25,7 +25,7 @@ META = {
     "keywords": ["meeting on stairs", "towards each other", "closer each time"],
     "sticker": ("🐇", "Bunny chaser"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 PAIRS = [("kangaroo", "rabbit"), ("cat", "mouse"), ("bear", "fox"), ("frog", "snail"), ("dog", "duck")]
@@ -124,29 +124,76 @@ def how_far_down(rng, harder):
     turns = top // (up + down)
     meet = turns * up
     gone = top - walk(top, up, down)
-    mistakes = [(meet, f"give the step where they meet"), (top // 2, "think they meet in the middle"),
-                (turns, "count the turns instead of the steps"), (gone - down, "stop one turn too early")]
-    choices, ai = numeric_choices(turns * down, mistakes, rng, lo=1, unit=("step", "steps"))
-    text = setup(a, b, up, down, top) + f"\n\nWhen they meet, how many steps has the {b} gone down?"
-    sol = (f"Each time they get {up + down} steps closer, so they meet after {top} ÷ {up + down} = {turns} times. "
-           f"The {b} has gone down {turns} x {down} = {turns * down} steps (to step {meet}).")
-    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=2,
+    mistakes = [(meet, "give the place where they meet"), (top // 2, "think they meet in the middle"),
+                (turns, "count how many times they move instead of how far"), (gone - down, "stop one time too early")]
+    if rng.random() < 0.5:                      # the same walk on a path of numbered stones, no stairs
+        p, q = rng.sample(["Ali", "Bea", "Kai", "Lena", "Omar", "Ida"], 2)
+        choices, ai = numeric_choices(turns * down, mistakes, rng, lo=1, unit=("stone", "stones"))
+        text = (f"A path has stepping stones numbered 1 to {top}. {p} stands just before stone 1 and {q} stands on "
+                f"stone {top}. They walk towards each other: every time {p} moves forward {up} stones, {q} moves "
+                f"back {down} stones.\n\nWhen they meet, how many stones has {q} gone back?")
+        sol = (f"Each time they get {up} + {down} = {up + down} stones closer, so they meet after {top} ÷ {up + down} = "
+               f"{turns} times. {q} has gone back {turns} x {down} = {turns * down} stones (to stone {meet}).")
+        fig = None
+    else:
+        choices, ai = numeric_choices(turns * down, mistakes, rng, lo=1, unit=("step", "steps"))
+        text = setup(a, b, up, down, top) + f"\n\nWhen they meet, how many steps has the {b} gone down?"
+        sol = (f"Each time they get {up + down} steps closer, so they meet after {top} ÷ {up + down} = {turns} times. "
+               f"The {b} has gone down {turns} x {down} = {turns * down} steps (to step {meet}).")
+        fig = stairs(top, a, b)
+    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=value_check(choices, gone))
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))
-def short_stairs(rng, harder):
-    """Easier: a short staircase and small moves, so the walk can even be done step by step."""
+def how_many_times(rng, harder):
+    """Easier: only the middle step - how many times do they move before they meet?"""
     a, b = rng.choice(PAIRS)
-    top, up, down = pick(rng, range(24, 41, 2) if harder else range(12, 25, 2), range(2, 5), range(1, 3))
+    top, up, down = pick(rng, [60, 70, 80, 90, 100] if harder else range(20, 49, 2),
+                         range(4, 9) if harder else range(2, 5), range(1, 4))
     turns = top // (up + down)
-    meet = turns * up
-    choices, ai = numeric_choices(meet, meet_mistakes(top, up, down), rng, lo=1)
-    text = setup(a, b, up, down, top) + "\n\nOn which step do they meet?"
-    sol = (f"Each time they get {up} + {down} = {up + down} steps closer. {top} ÷ {up + down} = {turns} times, "
-           f"so the {a} is on step {turns} x {up} = {meet}.")
+    mistakes = [(top // up, f"count only the {a}'s steps"), (top // down if top % down == 0 else turns + 2,
+                                                             f"count only the {b}'s steps"),
+                (turns * up, "give the step where they meet"), (turns - 1, "stop one time too early")]
+    choices, ai = numeric_choices(turns, mistakes, rng, lo=1, unit=("time", "times"))
+    text = (setup(a, b, up, down, top) + f"\n\nHow many times does the {a} go up until they meet?")
+    sol = (f"Each time they get {up} + {down} = {up + down} steps closer. The {top} steps between them are gone after "
+           f"{top} ÷ {up + down} = {turns} times.")
+    n = 0
+    lo, hi = 0, top
+    while lo < hi:                               # walk it: count the moves
+        lo, hi, n = lo + up, hi - down, n + 1
     return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
-                    check=value_check(choices, walk(top, up, down)))
+                    check=value_check(choices, n if lo == hi else -1))
+
+
+@variant(difficulty=3)
+def catch_up(rng, harder):
+    """The contrast: both go UP, the faster one catches the slower one - the gap closes by the difference."""
+    a, b = rng.choice(PAIRS)
+    for _ in range(500):
+        fast, slow = rng.choice(range(5, 11)), rng.choice(range(2, 5))
+        start = rng.choice(range(20, 61, 2) if harder else range(8, 31, 2))
+        if fast > slow and start % (fast - slow) == 0 and 2 <= start // (fast - slow) <= 12:
+            break
+    turns = start // (fast - slow)
+    meet = turns * fast
+    mistakes = [(meet - fast, "stop one time too early"), (start, f"give the {b}'s starting step"),
+                (turns, "count the times instead of the steps")]
+    if start % (fast + slow) == 0:
+        mistakes.append((start // (fast + slow) * fast, "add the two moves, as if they walked towards each other"))
+    choices, ai = numeric_choices(meet, mistakes, rng, lo=1)
+    text = (f"The {a} stands at the bottom of a very long staircase, below step 1. The {b} stands on step {start}. "
+            f"Now both go up: every time the {a} goes up {steps(fast)}, the {b} goes up {steps(slow)}."
+            f"\n\nOn which step does the {a} catch up with the {b}?")
+    sol = (f"They go the same way, so each time the gap gets smaller by {fast} - {slow} = {fast - slow} steps (not "
+           f"{fast} + {slow}). The gap of {start} steps is gone after {start} ÷ {fast - slow} = {turns} times: the "
+           f"{a} is on step {turns} x {fast} = {meet}.")
+    lo, hi = 0, start
+    while lo < hi:                               # walk it
+        lo, hi = lo + fast, hi + slow
+    return Question(text=text, figure=None, choices=choices,
+                    answer=ai, solution=sol, difficulty=3, check=value_check(choices, lo if lo == hi else -1))
 
 
 @variant(difficulty=3)

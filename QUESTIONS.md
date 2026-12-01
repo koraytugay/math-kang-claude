@@ -110,7 +110,7 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 
 | Question | Keywords | What it practises | Preview |
 |---|---|---|---|
-| 2020 Q9 | touching regions, three colours, forced colours | Go from the outside in: three regions that all touch each other need all three colours, so a region that touches two coloured ones has only one colour left | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q09.pdf) |
+| 2020 Q9 | touching regions, three colours, forced colours | A region that touches two regions of different colours has only one colour left. Start at the coloured region and go round region by region | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q09.pdf) |
 | 2020 Q12 | fence poles, one more post, growing fence | Split the fence into rails and posts: each row of rails has one pole per metre, and there is one more post than metres | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q12.pdf) |
 | 2020 Q13 | meeting on stairs, towards each other, closer each time | Moving towards each other: add the two moves - together they get that many steps closer each time. Find how many times it takes, then where the one from the bottom is | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q13.pdf) |
 | 2020 Q14 | secret number, same number from each, compare totals | Compare the totals: taking the same number from each of three numbers makes the total smaller by three times that number. Find the secret number, then add it back | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q14.pdf) |

@@ -21,19 +21,21 @@ The figure is drawn as white-filled ovals painted on top of each other. Answer c
 "every third region" rule: they find the regions and which ones touch from the drawing itself (a
 grid of points, each one belongs to the top oval it is in), then try every colouring.
 """
+import math
+
 from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
 from reportlab.graphics.shapes import Ellipse
 from reportlab.lib import colors
 
 META = {
     "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q9",
-    "skill": "Go from the outside in: three regions that all touch each other need all three colours, so a "
-             "region that touches two coloured ones has only one colour left",
+    "skill": "A region that touches two regions of different colours has only one colour left. Start at the "
+             "coloured region and go round region by region",
     "topics": ["logic", "spatial"],
     "keywords": ["touching regions", "three colours", "forced colours"],
     "sticker": ("🧅", "Onion peeler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Cindy", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -41,6 +43,10 @@ COLOURS = ["red", "blue", "yellow"]
 RED = 0
 LABELS = ["K", "L", "M", "N", "P", "S", "T", "U"]
 ORD = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"]
+
+
+def cap(w):
+    return w[0].upper() + w[1:]
 
 
 def _s(k, one, many):
@@ -86,7 +92,7 @@ def figure(shapes, labels=None, max_px=120):
                         strokeColor=colors.black, strokeWidth=1.6 if j == 0 else 1.0))
     for j, s in (labels or {}).items():
         x, y = label_spot(shapes, j)
-        f.text(x + 1, y + 1, s, size=9, italic=True)
+        f.text(x + 1, y + 1, s, size=9 if len(s) == 1 else 8, italic=len(s) == 1)
     return f.drawing()
 
 
@@ -101,9 +107,14 @@ def top_shape(shapes, x, y):
 
 
 def touching(shapes, N=141):
-    """Which regions touch along a line: a grid of points, neighbouring points in different regions.
-    Tiny specks (a pixel or two at the sharp corner where two ovals cross) are left out."""
-    g = {(i, j): top_shape(shapes, -1 + 2 * i / (N - 1), -1 + 2 * j / (N - 1)) for i in range(N) for j in range(N)}
+    return touching_fn(lambda x, y: top_shape(shapes, x, y), N)
+
+
+def touching_fn(where, N=141):
+    """Which regions touch along a line: a grid of points, neighbouring points in different regions
+    (`where(x, y)` names the region of a point in the square -1..1). Tiny specks (a pixel or two at the
+    sharp corner where two lines cross) are left out."""
+    g = {(i, j): where(-1 + 2 * i / (N - 1), -1 + 2 * j / (N - 1)) for i in range(N) for j in range(N)}
     seen = set()
     for p, t in list(g.items()):
         if t is None or p in seen:
@@ -166,11 +177,16 @@ class Lazy:
         return self.v
 
 
-def forced_check(choices, shapes, colour, fixed_points, k=3):
-    """check(i): option i shows the number of `colour` regions, the same in every colouring."""
+def forced_check(choices, shapes, colour, fixed_points, k=3, n=None, where=None, count=None):
+    """check(i): option i shows the number of `colour` regions (or, with count, count(colouring)), the same in
+    every colouring. Ovals by default; other pictures give n regions and where(x, y)."""
+    where = where or (lambda x, y: top_shape(shapes, x, y))
+    n = n or len(shapes)
+
     def solve():
-        fixed = {top_shape(shapes, x, y): c for (x, y), c in fixed_points}
-        cs = counts_of(all_colourings(len(shapes), touching(shapes), fixed, k), colour)
+        fixed = {where(x, y): c for (x, y), c in fixed_points}
+        cols = all_colourings(n, touching_fn(where), fixed, k)
+        cs = {count(c) for c in cols} if count else counts_of(cols, colour)
         return cs.pop() if len(cs) == 1 else None
     lazy = Lazy(solve)
     return lambda i: value_check(choices, lazy())(i) if lazy() is not None else False
@@ -205,56 +221,61 @@ def red_mistakes(n, red):
 # ------------------------------------------------------------------ questions
 @variant(difficulty=1, rungs=("aligned", "harder"))
 def how_many_red(rng, harder):
-    """The contest question: outer ring red, how many red regions?"""
-    k = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7, 8])
+    """The contest question: outer ring red, how many red regions? (harder: how many are NOT red)"""
+    k = rng.choice([6, 7, 8, 9] if harder else [4, 5, 6, 7, 8])
     shapes = ovals(k)
     n = k + 1
     reds = [i + 1 for i in range(0, n, 3)]
     red = len(reds)
     name = rng.choice(NAMES)
+    which = f"the {', '.join(ORD[r - 1] for r in reds[:-1])} and {ORD[reds[-1] - 1]} regions from the outside are red"
+    spot0 = [((0, label_spot(shapes, 0)[1]), RED)]
+    fig = figure(shapes, {0: "red"}, max_px=160)
+    if harder:
+        choices, ai = numeric_choices(n - red, [(red, "count the red regions instead"),
+                                                (n - red - 1, "forget one of the regions"),
+                                                (n - 1, "think only the outer ring is red"),
+                                                (n // 2, "colour every second region red")], rng, lo=1)
+        text = (intro(name) + f" {name} colours the outer ring of the pattern red."
+                f"\n\nHow many regions does {name} <b>not</b> colour red?")
+        sol = why(n) + f" The picture has {n} regions and {which}: {red} red, so {n} - {red} = {n - red} are not red."
+        return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
+                        check=forced_check(choices, shapes, None, spot0,
+                                           count=lambda c: sum(v != RED for v in c.values())))
     choices, ai = numeric_choices(red, red_mistakes(n, red), rng, lo=1)
     text = (intro(name) + f" {name} colours the outer ring of the pattern red."
             f"\n\nHow many regions does {name} colour red?")
-    sol = (why(n) + f" The picture has {n} regions, so the {', '.join(ORD[r - 1] for r in reds[:-1])} and "
-           f"{ORD[reds[-1] - 1]} regions from the outside are red: {red} regions.")
-    return Question(text=text, figure=figure(shapes, max_px=175 if harder else 150), choices=choices, answer=ai,
-                    solution=sol, difficulty=1,
-                    check=forced_check(choices, shapes, RED, [((0, label_spot(shapes, 0)[1]), RED)]))
+    sol = why(n) + f" The picture has {n} regions, so {which}: {red} regions."
+    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
+                    check=forced_check(choices, shapes, RED, spot0))
 
 
 @variant(difficulty=1, rungs=("aligned", "harder"))
-def how_many_of_other(rng, harder):
-    """The outer ring is red and one band is labelled with its colour: how many blue (or yellow) regions?"""
-    k = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7, 8])
+def from_the_middle(rng, harder):
+    """Start somewhere else: the small oval in the middle is red - how many regions are red?"""
+    k = rng.choice([7, 8, 9] if harder else [4, 5, 6, 7])
     shapes = ovals(k)
     n = k + 1
-    p = rng.choice([1, 2])                     # the labelled region: the bottom band or the top band
-    pc = rng.choice([1, 2])                    # its colour
-    first = pc if p == 1 else 3 - pc           # colour of region 2 (from the outside)
-    cols = pattern_colours(n, first)
-    ask = rng.choice([1, 2])
-    count = cols.count(ask)
-    other = cols.count(3 - ask)
-    red = cols.count(RED)
+    reds = [i for i in range(n) if (k - i) % 3 == 0]
+    red = len(reds)
+    outside = len(range(0, n, 3))
     name = rng.choice(NAMES)
-    mistakes = [(other, f"count the {COLOURS[3 - ask]} regions"),
-                (red, "count the red regions"),
-                ((n - red + 1) // 2, f"colour every second region that is not red {COLOURS[ask]}"),
-                (count - 1 if ask == pc else count + 1,
-                 "forget region P" if ask == pc else "count region P too")]
-    choices, ai = numeric_choices(count, mistakes, rng, lo=1)
-    where = "bottom" if p == 1 else "top"
-    text = (intro(name) + f" {name} colours the outer ring red and region P {COLOURS[pc]}."
-            f"\n\nHow many regions does {name} colour {COLOURS[ask]}?")
-    which = [ORD[i] for i in range(n) if cols[i] == ask]
-    sol = (f"Region P is the band at the {where}, the {ORD[p]} region from the outside. " + why(n)
-           + f" With P {COLOURS[pc]}, the {ORD[1]} region is {COLOURS[first]} and the {ORD[2]} is "
-           f"{COLOURS[3 - first]}. The {', '.join(which[:-1]) + ' and ' if len(which) > 1 else ''}{which[-1]} "
-           f"regions are {COLOURS[ask]}: {count}.")
-    spot0 = (0, label_spot(shapes, 0)[1])
-    return Question(text=text, figure=figure(shapes, {p: "P"}, max_px=175 if harder else 150), choices=choices,
-                    answer=ai, solution=sol, difficulty=1,
-                    check=forced_check(choices, shapes, ask, [(spot0, RED), (label_spot(shapes, p), pc)]))
+    mistakes = [((n + 1) // 2, "colour every second region red, as if each region touched only the next one"),
+                (red - 1, "forget to count the oval in the middle"), (1, "think the middle oval is the only red one")]
+    if outside != red:
+        mistakes.append((outside, "start from the outer ring instead of from the middle"))
+    choices, ai = numeric_choices(red, mistakes, rng, lo=1)
+    text = (intro(name) + f" {name} colours the small oval in the middle red."
+            f"\n\nHow many regions does {name} colour red?")
+    inner = [ORD[k - i] for i in reversed(reds)]
+    inner = ", ".join(inner[:-1]) + " and " + inner[-1]
+    sol = ("Go from the middle out: every region touches the two regions just inside it. The middle oval is red, "
+           "so the next two are blue and yellow, and the one after them touches both, so it is red again: red, "
+           f"blue, yellow, red, ... Counting from the middle, the {inner} regions are red "
+           f"{'(the outer ring too)' if 0 in reds else '(the outer ring is not)'}: {red} regions.")
+    mid = shapes[-1][:2]
+    return Question(text=text, figure=figure(shapes, {k: "red"}, max_px=160), choices=choices, answer=ai,
+                    solution=sol, difficulty=1, check=forced_check(choices, shapes, RED, [(mid, RED)]))
 
 
 @variant(difficulty=1, rungs=("easier", "easier"))
@@ -314,8 +335,86 @@ def which_is_red(rng, harder):
     def check(i):
         r = top_shape(shapes, *spot_of[choices[i]])
         return all(c[r] == RED for c in lazy())
-    return Question(text=text, figure=figure(shapes, lab, max_px=200), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=figure(shapes, {**lab, 0: "red"}, max_px=200), choices=choices, answer=ai,
+                    solution=sol,
                     difficulty=2, check=check)
+
+
+# ------------------------------------------------------------------ another picture: a wheel
+WHEEL_R1, WHEEL_R2 = 0.34, 0.74
+
+
+def wheel_offset(n):
+    return 90 + 180 / n            # spokes between the pieces, a piece straight up
+
+
+def wheel_region(n, x, y):
+    """0 = outer ring, 1 = middle circle, 2.. = the n pieces of the wheel (anticlockwise from the top one)."""
+    r = math.hypot(x, y)
+    if r >= 1:
+        return None
+    if r < WHEEL_R1:
+        return 1
+    if r >= WHEEL_R2:
+        return 0
+    a = (math.degrees(math.atan2(y, x)) - wheel_offset(n)) % 360
+    return 2 + int(a // (360 / n))
+
+
+def wheel_spot(n, piece):
+    a = math.radians(wheel_offset(n) + (piece + 0.5) * 360 / n)
+    r = (WHEEL_R1 + WHEEL_R2) / 2
+    return r * math.cos(a), r * math.sin(a)
+
+
+def wheel_pic(n, labels):
+    """labels = {piece number: text}; 'red' is written in the outer ring."""
+    f = Fig(2, 2, max_px=150, margin=6)
+    c = f.p(1, 1)
+    for r, w in ((1, 1.6), (WHEEL_R2, 1.0)):
+        f.d.add(Ellipse(c[0], c[1], r * f.scale, r * f.scale, fillColor=colors.white, strokeColor=colors.black,
+                        strokeWidth=w))
+    for i in range(n):
+        a = math.radians(wheel_offset(n) + i * 360 / n)
+        f.line((1 + WHEEL_R1 * math.cos(a), 1 + WHEEL_R1 * math.sin(a)),
+               (1 + WHEEL_R2 * math.cos(a), 1 + WHEEL_R2 * math.sin(a)), width=1.0)
+    f.d.add(Ellipse(c[0], c[1], WHEEL_R1 * f.scale, WHEEL_R1 * f.scale, fillColor=colors.white,
+                    strokeColor=colors.black, strokeWidth=1.0))
+    f.text(1, 1 - (1 + WHEEL_R2) / 2, "red", size=8)
+    for piece, txt in labels.items():
+        x, y = wheel_spot(n, piece)
+        f.text(1 + x, 1 + y, txt, size=9, italic=True)
+    return f.drawing()
+
+
+@variant(difficulty=2, rungs=("aligned", "harder"))
+def wheel(rng, harder):
+    """A different picture: a wheel inside a ring. The pieces take turns, and the middle touches every piece."""
+    n = rng.choice([8, 10] if harder else [4, 6])
+    name = rng.choice(NAMES)
+    p = rng.randrange(n)
+    pc = rng.choice([1, 2])
+    ask = rng.choice([RED, RED, 1, 2])
+    count = 2 if ask == RED else n // 2
+    if ask == RED:
+        mistakes = [(1, "forget that the middle circle must be red too"), (n // 2, "count every second piece")]
+    else:
+        mistakes = [(n, "count all the pieces"), (n // 2 + 1, "count the middle circle too"),
+                    (n // 2 - 1, "forget piece P" if ask == pc else "forget one of the pieces")]
+    choices, ai = numeric_choices(count, mistakes, rng, lo=1)
+    text = (intro(name, what="picture") + f" {name} colours the outer ring red and piece P {COLOURS[pc]}."
+            f"\n\nHow many regions does {name} colour {COLOURS[ask]}?")
+    other = COLOURS[3 - pc]
+    sol = (f"Every piece of the wheel touches the red outer ring, so the pieces are blue and yellow, taking turns "
+           f"round the wheel: {n // 2} {COLOURS[pc]} (like P) and {n // 2} {other}. The middle circle touches blue and "
+           f"yellow pieces, so it is red. " + ("Red: the outer ring and the middle, 2 regions." if ask == RED else
+                                                f"{cap(COLOURS[ask])}: {n // 2} regions."))
+
+    def where(x, y):
+        return wheel_region(n, x, y)
+    fixed = [((0, -(1 + WHEEL_R2) / 2), RED), (wheel_spot(n, p), pc)]
+    return Question(text=text, figure=wheel_pic(n, {p: "P"}), choices=choices, answer=ai, solution=sol,
+                    difficulty=2, check=forced_check(choices, None, ask, fixed, n=n + 2, where=where))
 
 
 @variant(difficulty=3)
