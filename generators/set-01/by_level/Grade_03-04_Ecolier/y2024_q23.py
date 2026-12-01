@@ -10,6 +10,7 @@ piece (a corner, a cube that sticks out), then see what is left. Every figure ha
 number of cubes, so counting alone does not help.
 Printed in black and white: cubes are outlined, the sides are light grey.
 """
+from kangaroo.choices import Choices
 from kangaroo import Question, numeric_choices, value_check, variant
 from kangaroo.cubes import draw_cubes
 from kangaroo.polyomino import covers, normalize, orientations, same_shape, tilings
@@ -20,7 +21,7 @@ META = {
     "topics": ["spatial", "geometry", "logic"],
     "keywords": ["building with parts", "fitting pieces"],
     "sticker": ("🏗️", "Master builder"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 PIECES = {
@@ -159,7 +160,8 @@ def _options(rng, names, good_count):
             return goods, bads
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Every figure has the right number of cubes, so start where only one part can fit, like a cube that sticks out, and see what is left.")
 def can_make(rng, harder):
     """Which figure CAN he make? (one can, four cannot)"""
     names = _names(rng, harder)
@@ -168,15 +170,17 @@ def can_make(rng, harder):
     opts = goods + bads
     rng.shuffle(opts)
     ai = opts.index(goods[0])
+    gaps = Choices(list("ABCDE"), {i: "miss that this figure always leaves a gap that no part fits" for i in range(5) if i != ai})
     text = _text(len(names)) + "Which of these figures <b>can</b> he make?"
     sol = (f"Every figure has {sum(len(p) for p in pieces)} cubes, so count is not enough. Start with a cube that "
            "sticks out: only one part can fill it. Only one figure can be filled completely.")
-    return Question(text=text, figure=parts_pic(names), choices=list("ABCDE"),
+    return Question(text=text, figure=parts_pic(names), choices=gaps,
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: covers(opts[i], pieces))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Try to fill each figure with the parts, starting at a corner or a cube that sticks out, and look for a gap that no part fits.")
 def cannot_make(rng, harder):
     """The original: which figure can he NOT make?"""
     names = _names(rng, harder)
@@ -188,12 +192,13 @@ def cannot_make(rng, harder):
     text = _text(len(names)) + "Which of these figures can he <b>not</b> make?"
     sol = ("Try to fill each figure with the parts, starting at a corner or a cube that sticks out. Four figures "
            f"can be filled; in figure {'ABCDE'[ai]} there is always a gap that no part fits.")
-    return Question(text=text, figure=parts_pic(names), choices=list("ABCDE"),
+    return Question(text=text, figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss how the parts fill this figure" for i in range(5) if i != ai}),
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: not covers(opts[i], pieces))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Find one part inside the figure; what is left must be exactly the other part.")
 def two_parts(rng, harder):
     """Only two parts: which figure can he make?"""
     names = rng.sample(["T", "L3", "L4", "I3", "S", "O"], 2)
@@ -205,12 +210,13 @@ def two_parts(rng, harder):
     text = _text(2) + "Which of these figures <b>can</b> he make?"
     sol = (f"Look for one part inside the figure; what is left must be the other part. That works only "
            f"for figure {'ABCDE'[ai]}.")
-    return Question(text=text, figure=parts_pic(names), choices=list("ABCDE"),
+    return Question(text=text, figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss that this figure always leaves a gap that no part fits" for i in range(5) if i != ai}),
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: covers(opts[i], pieces))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count the cubes first to know how big the third part is, then put the two parts in and look at the shape that is left.")
 def missing_part(rng, harder):
     """He used two known parts and one more: which part is the third?"""
     while True:
@@ -237,13 +243,17 @@ def missing_part(rng, harder):
              | {(x + x2, 0, y) for x, y in region})
     fig = _label(draw_cubes(cubes, scale=11), [(w0 / 2, "part"), (x1 + w1 / 2, "part"),
                                                (x2 + wr / 2, "the figure")], 11)
-    return Question(text=text, figure=fig, choices=list("ABCDE"),
+    size = len(PIECES[secret])
+    why = lambda n: (f"miss that this part has {len(PIECES[n])} cubes, not {size}" if len(PIECES[n]) != size
+                     else "count the cubes but not check the shape that is left")
+    return Question(text=text, figure=fig, choices=Choices(list("ABCDE"), {i: why(n) for i, n in enumerate(opts) if n != secret}),
                     choice_figures=[pic(PIECES[n], scale=11) for n in opts], answer=opts.index(secret),
                     solution=sol,
                     check=lambda i: covers(region, [PIECES[k] for k in known] + [PIECES[opts[i]]]))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count first: the left-over part has as many cubes as the parts have more than the figure; then check that the other three really fit.")
 def left_over(rng, harder):
     """Four parts are shown; he builds the figure with three of them. Which part is left over?"""
     while True:
@@ -266,9 +276,17 @@ def left_over(rng, harder):
         x0 += w + 2
     cubes |= {(x + x0 + 2, 0, y) for x, y in region}
     fig = _label(draw_cubes(cubes, scale=10), labels, 10)
-    choices = [f"part {i + 1}" for i in range(4)] + ["none, he needs all 4"]
     ai = shown.index(spare)
     total = sum(len(PIECES[n]) for n in names)
+
+    def why(i):
+        if i == 4:
+            return f"miss that the parts have {total} cubes and the figure only {len(region)}"
+        rest = total - len(PIECES[shown[i]])
+        if rest != len(region):
+            return f"miss that the other three parts have {rest} cubes, not {len(region)}"
+        return "count the cubes but not check that the other three parts really fit"
+    choices = Choices([f"part {i + 1}" for i in range(4)] + ["none, he needs all 4"], {i: why(i) for i in range(5) if i != ai})
     sol = (f"The figure has {len(region)} cubes and the parts have {total} together, so the left-over part has "
            f"{total - len(region)} cubes. Then check which three parts really fill the figure: part {ai + 1} is "
            "left over.")

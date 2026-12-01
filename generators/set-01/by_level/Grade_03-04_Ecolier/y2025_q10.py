@@ -19,6 +19,7 @@ from math import gcd, lcm
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
 
 META = {
@@ -27,7 +28,7 @@ META = {
     "topics": ["logic", "arithmetic", "spatial"],
     "keywords": ["runners on a circle", "meeting on a circle"],
     "sticker": ("👟", "Track star"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 PAIRS = [("Lisa", "Max"), ("Mia", "Tom"), ("Anna", "Ben"), ("Sara", "Leo"), ("Emma", "Sam"), ("Zoe", "Jack")]
@@ -106,7 +107,8 @@ def _listing(letters):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Between two meetings the two of them together run exactly once around the circle.")
 def fast_laps(rng, harder):
     """The original: they meet at the next point each time; how many laps did the fast child run?"""
     k = rng.choice([5, 6]) if harder else 4
@@ -138,7 +140,8 @@ def fast_laps(rng, harder):
                     solution=sol, check=value_check(choices, int(laps_fast)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Between two meetings they run one lap together: see how much of it each one runs, then count the stretches.")
 def skip_points(rng, harder):
     """The first meeting is 2 or 3 points along, so they skip points and go round more than once."""
     k, s = rng.choice([(5, 2), (7, 2), (7, 3), (8, 3)]) if harder else rng.choice([(6, 2), (8, 2)])
@@ -189,7 +192,8 @@ def _ratio_points(m):
     return m + 1 if m + 1 >= 5 else 2 * (m + 1)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Until they meet they run one lap together, so share the circle the way their speeds are shared.")
 def where_first(rng, harder):
     """Reverse: the speeds are given; at which point do they meet first?"""
     m = rng.choice([3, 5, 7]) if harder else rng.choice([2, 3, 4])
@@ -207,17 +211,29 @@ def where_first(rng, harder):
            f"{slow} runs 1 part and {fast} {m} parts of {m + 1}. 1 part of {m + 1} is {j} "
            f"of the {k} gaps, so {slow} only gets to point {letters[pos]}.")
     mirror = (k - pos) % k
-    others = [i for i in range(k) if i not in (pos, mirror)]
-    wrong = [mirror] + rng.sample(others, 3)
+    at = lambda d: (d if slow_cw else k - d) % k            # the point d gaps along the slow runner's way
+    why = {mirror: "go the wrong way around the circle"}
+    for i, t in ((at(k // m) if k % m == 0 else pos, f"share the circle into {m} parts instead of {m + 1}"),
+                 (at(m), f"move {m} points along, because {fast} is {m} times as fast"),
+                 (at(k // 2), "think they meet halfway"), (at(1), "think the slow runner moves only one point"),
+                 (0, "think they first meet back at the start")):
+        if i != pos:
+            why.setdefault(i, t)
+    others = [i for i in range(k) if i != pos and i not in why]
+    labelled = [i for i in why if i != pos]
+    wrong = ([mirror] + rng.sample([i for i in labelled if i != mirror], min(3, len(labelled) - 1)))
+    wrong += rng.sample(others, 4 - len(wrong))
     opts = sorted(wrong + [pos])
     meets, _, _ = simulate(k * (m + 1), 1 if slow_cw else m, m if slow_cw else 1)
     first = meets[0]
-    return Question(text=text, figure=circle_pic(letters, cw, acw), choices=[f"point {letters[i]}" for i in opts],
+    return Question(text=text, figure=circle_pic(letters, cw, acw),
+                    choices=Choices([f"point {letters[i]}" for i in opts], {n: why[i] for n, i in enumerate(opts) if i in why}),
                     answer=opts.index(pos), solution=sol,
                     check=lambda i: opts[i] * (m + 1) == first)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Between two meetings they run one lap together, so the meetings are the laps of both runners added together.")
 def count_meetings(rng, harder):
     """Reverse: the laps are given; how many meetings were there?"""
     a, b = (rng.choice([(2, 3), (2, 5), (3, 4), (3, 5)]) if harder
@@ -235,13 +251,16 @@ def count_meetings(rng, harder):
            f"{a} + {b} = {ans} times around, so they met {ans} times.")
     meets, lc, la = simulate(a + b, a if slow_cw else b, b if slow_cw else a)
     assert (lc, la) == ((a, b) if slow_cw else (b, a))
-    mistakes = [b, b - 1, a + b - 1, a * b, a + b + 1, b - a]
+    mistakes = [(b, f"count only {fast}'s laps"), (a + b - 1, "forget the meeting at A"), (a * b, "multiply the laps instead of adding them"),
+                (a + b + 1, "count the start as a meeting too"), (b - a, "take the laps away instead of adding them"),
+                (b - 1, f"count {fast}'s laps and forget the meeting at A")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, figure=circle_pic(["A"], cw, acw, max_px=90), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, len(meets)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Work out how many laps each one runs in that time; every lap they run together is one meeting.")
 def minutes(rng, harder):
     """Lap times in minutes: how often do they meet?"""
     pairs = ([(6, 3), (12, 4), (12, 6), (20, 5), (15, 10), (10, 10), (30, 6), (8, 8)] if harder
@@ -262,8 +281,10 @@ def minutes(rng, harder):
     ans = ls + lf
     sol = (f"Between two meetings they run once around the track together. In {T} minutes {slow} runs "
            f"{ls} and {fast} runs {lf} times around: {ls} + {lf} = {ans} laps together, so {ans} meetings.")
-    mistakes = [lf - ls, lf, ls, ans - 1, ans + 1, T // (L + M) if T >= L + M else 0]
-    choices, ai = numeric_choices(ans, [x for x in mistakes if x > 0], rng, lo=1, order="asc")
+    mistakes = [(lf - ls, "take the laps away instead of adding them"), (lf, f"count only {fast}'s laps"),
+                (ls, f"count only {slow}'s laps"), (ans - 1, "forget the meeting at the end"), (ans + 1, "count the start as a meeting too"),
+                (T // (L + M) if T >= L + M else 0, "add the two lap times")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     meets, _, _ = simulate(L * M, M if slow_cw else L, L if slow_cw else M, steps=T)
     return Question(text=text, figure=circle_pic(["start"], cw, acw, max_px=90), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, len(meets)))

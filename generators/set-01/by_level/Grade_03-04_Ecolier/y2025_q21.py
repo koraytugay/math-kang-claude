@@ -19,6 +19,7 @@ from itertools import combinations
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
 from kangaroo.figures import row
 
@@ -28,7 +29,7 @@ META = {
     "topics": ["patterns", "spatial", "logic"],
     "keywords": ["bracelet", "loops and neighbours"],
     "sticker": ("📿", "Bracelet maker"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 SHAPES = "CST"
@@ -148,7 +149,7 @@ def _remove_question(rng, n_range, need: Counter, how: str, name: str):
         valid = {canon(remove_run(seq, j, m)) for j in range(n) if Counter(window(seq, j, m)) == need}
         j = rng.choice(good)
         answer = remove_run(seq, j, m)
-        same_count, other = {}, {}
+        same_count, other, why = {}, {}, {}
         # same stones, but not all neighbours
         for pos in combinations(range(n), m):
             if Counter(seq[i] for i in pos) != need:
@@ -156,12 +157,14 @@ def _remove_question(rng, n_range, need: Counter, how: str, name: str):
             r = remove_at(seq, set(pos))
             if canon(r) not in valid:
                 same_count.setdefault(canon(r), r)
+                why.setdefault(canon(r), "take away the right stones, but not ones that sit next to each other")
         # a group of neighbours with the wrong stones
         for jj in range(n):
             if Counter(window(seq, jj, m)) != need:
                 r = remove_run(seq, jj, m)
                 if canon(r) not in valid:
                     other.setdefault(canon(r), r)
+                    why.setdefault(canon(r), "take away neighbours, but not the right stones")
         # the right result with two neighbouring stones swapped
         for i in range(n - m):
             r = list(answer)
@@ -169,6 +172,7 @@ def _remove_question(rng, n_range, need: Counter, how: str, name: str):
             r[i], r[i2] = r[i2], r[i]
             if canon(r) not in valid:
                 same_count.setdefault(canon(r), tuple(r))
+                why.setdefault(canon(r), "miss that two stones have swapped places")
         sc, ot = list(same_count.values()), list(other.values())
         if len(sc) < 3 or len(sc) + len(ot) < 4:
             continue
@@ -183,20 +187,23 @@ def _remove_question(rng, n_range, need: Counter, how: str, name: str):
                f"The other pictures need stones that were not next to each other, or other stones.")
         text = (f"The picture shows a bracelet with {legend_text()}. {name} removes {how}. "
                 f"Which bracelet can {name} get?")
-        return Question(text=text, figure=bracelet(seq, 105), choices=["".join(canon(o)) for o in opts],
+        choices = Choices(["".join(canon(o)) for o in opts], {i: why[canon(o)] for i, o in enumerate(opts) if i != ai})
+        return Question(text=text, figure=bracelet(seq, 105), choices=choices,
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,
                         check=lambda i: can_make(seq, opts[i], need))
     raise RuntimeError("no bracelet found")
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Go once around the bracelet, also across the top, and check every group of neighbours; then compare the pictures stone by stone, turning them.")
 def remove_three(rng, harder):
     """The original: three neighbouring stones, one of each shape."""
     return _remove_question(rng, [11, 12] if harder else [9, 10], Counter("CST"),
                             "three neighbouring stones, one of each shape", rng.choice(NAMES))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Go once around the bracelet, also across the top, and check every group of neighbours; then compare the pictures stone by stone, turning them.")
 def remove_two(rng, harder):
     """Two neighbouring stones of two given shapes (or three with two the same, when harder)."""
     if harder:
@@ -213,7 +220,8 @@ def remove_two(rng, harder):
 
 
 # ------------------------------------------------------------------ same bracelet, turned
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Find a special spot, like two equal stones side by side, and read the stones in order from there in every picture.")
 def same_bracelet(rng, harder):
     """Which picture shows the same bracelet, just turned?"""
     name = rng.choice(NAMES)
@@ -239,14 +247,17 @@ def same_bracelet(rng, harder):
         sol = (f"Pick a special spot (for example a pair of equal stones) and read the stones in order from "
                f"there, going around. Only {'ABCDE'[ai]} has all {n} stones in the same order; in the others "
                f"two stones have swapped places.")
-        return Question(text=text, figure=bracelet(seq, 100), choices=["".join(canon(o)) for o in opts],
+        return Question(text=text, figure=bracelet(seq, 100),
+                        choices=Choices(["".join(canon(o)) for o in opts],
+                                        {i: "miss that two stones have swapped places" for i in range(5) if i != ai}),
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,
                         check=lambda i: any(tuple(r) == tuple(opts[i]) for r in rotations(seq)))
     raise RuntimeError("no bracelet found")
 
 
 # ------------------------------------------------------------------ which stones were taken away?
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count each shape before and after: the difference is what was taken away.")
 def which_removed(rng, harder):
     """Before and after pictures: which neighbouring stones were removed?"""
     m = 4 if harder else 3
@@ -274,13 +285,17 @@ def which_removed(rng, harder):
            ", ".join(f"{PLURAL[s]} {before_n[s]} → {after_n[s]}" for s in SHAPES) +
            f". So {name} took away {', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]}.")
     fig = row([bracelet(seq, 95), arrow_pic(), bracelet(after, 85)], gap=10)
-    return Question(text=text, figure=fig, choices=["".join(o) for o in opts],
+    def mixed(g):
+        extra, missing = Counter(g) - Counter(right), Counter(right) - Counter(g)
+        return f"count a {NAME[min(missing)]} as a {NAME[min(extra)]}"
+    return Question(text=text, figure=fig, choices=Choices(["".join(o) for o in opts], {i: mixed(o) for i, o in enumerate(opts) if o != right}),
                     choice_figures=[strip(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: can_make(seq, after, Counter(opts[i])))
 
 
 # ------------------------------------------------------------------ counting groups around a loop
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Go once around the bracelet and look at every group of three neighbours, also the ones that go across the top.")
 def count_places(rng, harder):
     """How many groups of three neighbours have one stone of each shape? (Some go across the top.)"""
     name = rng.choice(NAMES)
@@ -296,7 +311,9 @@ def count_places(rng, harder):
             f"is this possible?")
     sol = (f"Go once around the bracelet and look at each group of 3 neighbours. Don't forget the "
            f"group{'s' if ans - straight > 1 else ''} across the top: {ans - straight} of them. In all {ans}.")
-    choices, ai = numeric_choices(ans, [straight, ans + 1, ans - 1, n // 3, ans + 2], rng, lo=1, order="asc")
+    choices, ai = numeric_choices(ans, [(straight, "forget the groups that go across the top"), (ans + 1, "count one group twice"),
+                                        (ans - 1, "miss one of the groups"), (n // 3, "cut the bracelet into groups of 3 that do not overlap"),
+                                        (straight - 1, "forget the groups across the top and miss one more")], rng, lo=1, order="asc")
     # check: every set of 3 positions that sit next to each other around the loop
     runs = {frozenset(((s + t) % n) for t in range(3)) for s in range(n)}
     value = sum(1 for pos in combinations(range(n), 3)
@@ -306,7 +323,8 @@ def count_places(rng, harder):
 
 
 # ------------------------------------------------------------------ reversed: which can NOT be made?
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="The stones taken away must sit next to each other: find every group of three neighbours, also across the top, and see what each one leaves.")
 def cannot_make(rng, harder):
     """Four of the pictures can be made, one cannot."""
     name = rng.choice(NAMES)
@@ -337,7 +355,9 @@ def cannot_make(rng, harder):
                 f"stones, one of each shape. Which bracelet can {name} <b>not</b> get?")
         sol = (f"Find all groups of 3 neighbours with one stone of each shape (also across the top) and "
                f"take each one away. {'ABCDE'[ai]} has the right stones, but they were not next to each other.")
-        return Question(text=text, figure=bracelet(seq, 105), choices=["".join(canon(o)) for o in opts],
+        return Question(text=text, figure=bracelet(seq, 105),
+                        choices=Choices(["".join(canon(o)) for o in opts],
+                                        {i: "miss which three neighbours give this bracelet" for i in range(5) if i != ai}),
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,
                         check=lambda i: not can_make(seq, opts[i], need))
     raise RuntimeError("no bracelet found")

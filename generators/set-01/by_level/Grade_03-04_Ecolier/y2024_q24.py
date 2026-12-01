@@ -18,6 +18,7 @@ from itertools import permutations
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant
 
 META = {
@@ -26,7 +27,7 @@ META = {
     "topics": ["logic", "counting"],
     "keywords": ["cookies on a tray", "who went first"],
     "sticker": ("🍪", "Cookie counter"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 # a cookie type is (shape, colour, size)
@@ -148,7 +149,8 @@ def _list(names, idx):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Go girl by girl in the right order and cross out what each one takes: a girl only gets what is still on the tray.")
 def given_order(rng, harder):
     """The order is known: how many cookies does the last girl get?"""
     tray = random_tray(rng, harder) if rng.random() < 0.7 else ORIGINAL
@@ -163,13 +165,21 @@ def given_order(rng, harder):
     alone = sum(n for t, n in tray.items() if t[RULES[g][0]] == RULES[g][1])
     sol = (f"Cross out what the girls before {names[g]} take first. Of her cookies only {ans} {'is' if ans == 1 else 'are'} still on "
            f"the tray (she would get {alone} if she went first).")
-    mistakes = [alone, ans + 1, ans - 1, ans + 2, sum(tray.values()) - ans]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m >= 0], rng, lo=0, order="asc")
+    mistakes = [(alone, f"give {names[g]} all her cookies, as if she went first"),
+                (sum(tray.values()) - ans, "count all the other cookies")]
+    for x in order[:who]:                       # forgot one girl who went before
+        rest = [o for o in order if o != x]
+        mistakes.append((sum(takes(tray, rest)[0][rest.index(g)].values()), f"forget what {names[x]} took before her"))
+    for o in permutations(range(3)):            # thought another girl went before her
+        if o.index(g) != who:
+            mistakes.append((sum(takes(tray, list(o))[0][o.index(g)].values()), "mix up who went before her"))
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     return Question(text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(simulate(tray, order)[0][who])))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="A cookie stays only if no girl wants it: check each kind of cookie against all three rules.")
 def left_over(rng, harder):
     """Some cookies fit nobody: how many are left at the end, whatever the order?"""
     tray = random_tray(rng, harder, leftover=True)
@@ -179,7 +189,11 @@ def left_over(rng, harder):
             "after all three girls have taken theirs?")
     sol = (f"A cookie stays only if it is not a heart, not white and not large: the small dark round ones. "
            f"There {'is' if ans == 1 else 'are'} {ans} of them - the order does not matter.")
-    mistakes = [ans + 1, ans + 2, max(ans - 1, 0), 0, ans + tray[("round", "dark", "large")]]
+    word = {"heart": "heart-shaped", "white": "white", "large": "large"}
+    only = lambda g: sum(n for t, n in tray.items() if t[RULES[g][0]] == RULES[g][1]
+                         and not any(t[RULES[h][0]] == RULES[h][1] for h in range(3) if h != g))
+    mistakes = [(ans + only(g), f"forget that {names[g]} takes the {word[RULES[g][1]]} cookies") for g in range(3)]
+    mistakes += [(0, "think every cookie gets taken"), (sum(tray.values()) - ans, "count the cookies that are taken")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     lefts = {len(simulate(tray, o)[1]) for o in permutations(range(3))}
     value = lefts.pop() if len(lefts) == 1 else -1
@@ -191,7 +205,8 @@ def _numbers_text(nums):
     return f"One of the girls takes {nums[0]} cookies, one takes {nums[1]} and one takes {nums[2]}. "
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Try the orders one by one and keep track of what is still on the tray after each girl.")
 def which_order(rng, harder):
     """The three numbers are known: in which order did the girls go?"""
     tray, order = unique_order(rng, harder)
@@ -208,11 +223,15 @@ def which_order(rng, harder):
 
     def check(i):
         return sorted(len(x) for x in simulate(tray, opts[i])[0]) == nums
-    return Question(text=text, figure=tray_pic(tray), choices=[_list(names, o) for o in opts],
+    gives = lambda o: ", ".join(map(str, sorted(sum(c.values()) for c in takes(tray, o)[0])))
+    return Question(text=text, figure=tray_pic(tray),
+                    choices=Choices([_list(names, o) for o in opts], {i: f"miss that this order gives {gives(o)}"
+                                                                      for i, o in enumerate(opts) if o != order}),
                     answer=opts.index(order), solution=sol, check=check)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Try the orders one by one, crossing out what each girl takes, until the numbers match.")
 def how_many_one(rng, harder):
     """The three numbers are known: how many did one named girl take?"""
     tray, order = unique_order(rng, harder)
@@ -225,8 +244,11 @@ def how_many_one(rng, harder):
     alone = sum(n for t, n in tray.items() if t[RULES[g][0]] == RULES[g][1])
     sol = (f"Try the orders one by one. Only {_list(names, order)} gives {nums[0]}, {nums[1]} and {nums[2]}. "
            f"So {names[g]} took {ans}.")
-    mistakes = [n for n in nums if n != ans] + [alone, ans + 1, ans - 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0], rng, lo=1, order="asc")
+    mistakes = [(n, "give what another girl took") for n in nums if n != ans] + [
+        (alone, f"give {names[g]} all her cookies, as if she went first")]
+    mistakes += [(sum(takes(tray, list(o))[0][o.index(g)].values()), f"use an order that does not give {nums[0]}, {nums[1]} and {nums[2]}")
+                 for o in permutations(range(3)) if tuple(o) != tuple(order)]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
 
     def value():
         fits = [o for o in permutations(range(3))
@@ -237,7 +259,8 @@ def how_many_one(rng, harder):
                     check=value_check(choices, value()))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="First find the order that gives the right numbers, crossing out what each girl takes, then look at the groups.")
 def which_group(rng, harder):
     """The original: which group of cookies did one of the girls take?"""
     tray, order = unique_order(rng, harder)
@@ -249,12 +272,13 @@ def which_group(rng, harder):
     if not small:
         return which_group(rng, harder)
     right = rng.choice(small)
-    pool = set()
+    pool, why = set(), {}
     for o in permutations(range(3)):
         for c in takes(tray, o)[0]:
             fc = frozenset(c.items())
             if sum(c.values()) and fc not in real:
                 pool.add(fc)
+                why.setdefault(fc, f"use an order that does not give {nums[0]}, {nums[1]} and {nums[2]}")
     for c in got:                               # near misses: one cookie more or less
         for t in TYPES:
             for d in (1, -1):
@@ -264,6 +288,7 @@ def which_group(rng, harder):
                     fc = frozenset((+cc).items())
                     if fc not in real and sum(cc.values()) > 0:
                         pool.add(fc)
+                        why.setdefault(fc, f"count one cookie too {'many' if d > 0 else 'few'}")
     pool = sorted((p for p in pool if sum(n for _, n in p) <= 8), key=lambda s: sorted(s))
     if len(pool) < 4:
         return which_group(rng, harder)
@@ -285,5 +310,5 @@ def which_group(rng, harder):
             if sorted(len(x) for x in got_o) == nums and any(x == want for x in got_o):
                 return True
         return False
-    return Question(text=text, figure=tray_pic(tray), choices=list("ABCDE"),
+    return Question(text=text, figure=tray_pic(tray), choices=Choices(list("ABCDE"), {i: why[o] for i, o in enumerate(opts) if o != right}),
                     choice_figures=[draw(o) for o in opts], answer=opts.index(right), solution=sol, check=check)
