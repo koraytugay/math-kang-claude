@@ -16,6 +16,7 @@ from itertools import combinations
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant
 
 META = {
@@ -24,7 +25,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["frogs jumping", "rows and columns"],
     "sticker": ("🐸", "Frog jumper"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 ORIGINAL = frozenset({(0, 0), (0, 2), (1, 0), (1, 1), (2, 1), (2, 2)})   # (row, column), row 0 = top
@@ -127,7 +128,8 @@ def _setup(rng, harder, n3=True):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Go frog by frog and count only its empty neighbours: left, right, up and down, never diagonally.")
 def one_frog(rng, harder):
     """Warming up: how many ways can one frog jump?"""
     n, k, F = _setup(rng, harder)
@@ -136,15 +138,20 @@ def one_frog(rng, harder):
             "(Count every frog and every empty field it can reach.)")
     per = [sum(1 for j in single_jumps(F, n) if j[0] == fr) for fr in sorted(F)]
     sol = (f"Go frog by frog and count its empty neighbours: {' + '.join(map(str, per))} = {ans}.")
-    mistakes = [len(F), n * n - len(F), ans + 2, ans - 2, 2 * len(F), ans + 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0], rng, lo=1, order="asc")
+    diag = sum(1 for (r, c) in F for dr in (-1, 0, 1) for dc in (-1, 0, 1)
+               if (dr or dc) and 0 <= r + dr < n and 0 <= c + dc < n and (r + dr, c + dc) not in F)
+    mistakes = [(len(F), "count one jump for each frog"), (n * n - len(F), "count the empty fields"),
+                (2 * len(F), "count two jumps for each frog"), (diag, "count diagonal jumps too"),
+                (ans - 1, "miss one of the jumps"), (ans + 1, "count one jump twice"), (4 * len(F), "count four jumps for every frog")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     value = sum(1 for (r, c) in F for (rr, cc) in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1))
                 if 0 <= rr < n and 0 <= cc < n and (rr, cc) not in F)
     return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="A sideways jump moves a frog from one column to the next, so the second jump must undo it: between the same two columns, the other way.")
 def count_pairs(rng, harder):
     """The original question."""
     n, k, F = (3, 2, ORIGINAL) if (not harder and rng.random() < 0.4) else _setup(rng, harder)
@@ -158,13 +165,15 @@ def count_pairs(rng, harder):
     sol = ("If a frog jumps sideways, one column loses a frog and the next one gets one more - the other "
            "frog must jump sideways between the same two columns, the other way, in another row (the same "
            f"for jumps up and down between two rows). Checking each pair of neighbouring columns and rows gives {ans}.")
-    mistakes = [ans + 1, ans - 1, ans + 2, 2 * ans, len(single_jumps(F, n)) // 2, 1]
-    choices, ai = numeric_choices(ans, [m for m in mistakes if m > 0], rng, lo=1, order="asc")
+    mistakes = [(ans + 1, "count one way twice"), (ans - 1, "miss one of the ways"), (2 * ans, "count each way twice, once for each frog"),
+                (1, "stop after the first way you find"), (ans - 2, "miss two of the ways"), (ans + 2, "count two ways twice")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(pairs)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="First count the frogs in every row and column, then check that each frog moved only one field and not diagonally.")
 def which_picture(rng, harder):
     """Which picture can show the pond after two frogs jumped?"""
     n, k, F = _setup(rng, harder)
@@ -211,12 +220,16 @@ def which_picture(rng, harder):
         if not balanced(G, n, k):
             return False
         return any((F - {p[0], q[0]}) | {p[1], q[1]} == G for p, q in good_pairs(F, n, k))
-    return Question(text=text, figure=grid_pic(F, n), choices=list("ABCDE"),
+    tricky_set = set(tricky)
+    choices = Choices(list("ABCDE"), {i: "miss that a frog jumped too far or diagonally" if o in tricky_set else
+                                      f"miss that a row or a column does not have {k} frogs" for i, o in enumerate(opts) if o != right})
+    return Question(text=text, figure=grid_pic(F, n), choices=choices,
                     choice_figures=[grid_pic(o, n, scale=19 if n == 3 else 14) for o in opts], answer=opts.index(right),
                     solution=sol, check=check)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Any jump takes a frog out of one row or column and puts it into another, so one frog alone can never keep them all right.")
 def one_frog_trick(rng, harder):
     """Only one frog jumps and the rows/columns must still have k each: impossible."""
     n, k, F = _setup(rng, harder)
@@ -225,14 +238,17 @@ def one_frog_trick(rng, harder):
             "are possible?")
     sol = ("None! A sideways jump takes a frog out of one column and puts it into another, so one column has "
            f"{k - 1} and one has {k + 1}. A jump up or down does the same to two rows. The answer is 0.")
-    mistakes = [len(single_jumps(F, n)), 1, 2, clever_count(F, n), n]
+    mistakes = [(len(single_jumps(F, n)), "count every jump without checking the rows and columns"),
+                (1, "miss that every jump changes a row or a column"), (2, "miss that every jump changes a row or a column"),
+                (clever_count(F, n), "count the ways for two frogs")]
     choices, ai = numeric_choices(0, mistakes, rng, lo=0, order="asc")
     value = sum(1 for x in single_jumps(F, n) if balanced((F - {x[0]}) | {x[1]}, n, k))
     return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find all the ways two frogs can jump so that the second undoes the first, then see which frogs never take part.")
 def never_jumps(rng, harder):
     """How many frogs can never be one of the two jumping frogs?"""
     n, k, F = _setup(rng, harder)
@@ -245,7 +261,9 @@ def never_jumps(rng, harder):
     sol = (f"Find all the ways ({len(pairs)}): the second jump must undo the first one (sideways between the same "
            f"two columns, or up/down between the same two rows). {len(movers)} frogs take part in some way, so "
            f"{len(F)} - {len(movers)} = {ans} never jump.")
-    mistakes = [len(movers), ans + 1, ans + 2, max(ans - 1, 0), len(F), 0]
+    mistakes = [(len(movers), "count the frogs that can jump"), (ans + 1, "miss a frog that can jump"),
+                (ans + 2, "miss two frogs that can jump"), (ans - 1, "count a frog that never jumps as one that can"),
+                (len(F), "think no frog can jump"), (0, "think every frog can jump")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
 
     def value():

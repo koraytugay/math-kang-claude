@@ -19,6 +19,7 @@ from itertools import permutations
 from reportlab.graphics.shapes import Rect
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
 
 META = {
@@ -27,7 +28,7 @@ META = {
     "topics": ["counting", "logic"],
     "keywords": ["puzzle-piece chains", "counting with a tree"],
     "sticker": ("⛓️", "Chain builder"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 SHAPES = ["round", "square", "tri"]
@@ -188,7 +189,8 @@ def _solution_lines(head_r, mids, tail_l, lengths, theme):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="First write down what can come right after each piece, then grow every chain from the start like a tree and count the branches that reach the end.")
 def count_all(rng, harder):
     """The original: how many chains can be built?"""
     theme = rng.choice(list(THEMES))
@@ -204,14 +206,18 @@ def count_all(rng, harder):
     t = THEMES[theme]
     text = _intro(theme, name, k, lengths) + f"How many different {t['thing'][1]} can {name} build?"
     first = sum(1 for l, _ in mids if l == head_r)
-    mistakes = [with_repeats(head_r, mids, tail_l, lengths), ans - 1, ans + 1, first, k, ans + 2]
+    mistakes = [(with_repeats(head_r, mids, tail_l, lengths), f"use a {t['mid'][0]} twice in one {t['thing'][0]}"),
+                (ans - 1, f"miss one of the {t['thing'][1]}"), (ans + 1, f"count one {t['thing'][0]} twice"),
+                (first, f"count only the {t['mid'][1]} that fit right after {t['First']}"),
+                (k, f"count the {t['mid'][1]} instead of the {t['thing'][1]}"), (ans - 2, f"miss two of the {t['thing'][1]}")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
                     solution=_solution_lines(head_r, mids, tail_l, lengths, theme),
                     check=value_check(choices, len(brute(head_r, mids, tail_l, lengths))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Grow the chains like a tree and count only the ones with exactly the right number of pieces between the two ends.")
 def exact_length(rng, harder):
     """Only chains with exactly m middle pieces."""
     theme = rng.choice(list(THEMES))
@@ -229,9 +235,11 @@ def exact_length(rng, harder):
             f"How many different {t['thing'][1]} can {name} build with <b>exactly {m}</b> numbered "
             f"{t['mid'][1]} <b>between</b> {t['First']} and {t['Last']}?")
     # m - 2: counted the two end pieces as well
-    mistakes = [alls, ans + 1, ans - 1, len(chains(head_r, mids, tail_l, [m - 1])),
-                len(chains(head_r, mids, tail_l, [m + 1]))] + \
-               ([len(chains(head_r, mids, tail_l, [m - 2]))] if m > 2 else [])
+    mistakes = [(alls, f"count the {t['thing'][1]} of every length"), (ans + 1, f"count one {t['thing'][0]} twice"),
+                (ans - 1, f"miss one of the {t['thing'][1]}"),
+                (len(chains(head_r, mids, tail_l, [m - 1])), f"count {t['First']} as one of the {m}"),
+                (len(chains(head_r, mids, tail_l, [m + 1])), f"build them with {m + 1} {t['mid'][1]} between the ends")] + \
+               ([(len(chains(head_r, mids, tail_l, [m - 2])), f"count {t['First']} and {t['Last']} as two of the {m}")] if m > 2 else [])
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
                     solution=f"Count only the numbered {t['mid'][1]}, not {t['First']} and {t['Last']}. " +
@@ -239,7 +247,8 @@ def exact_length(rng, harder):
                     check=value_check(choices, len(brute(head_r, mids, tail_l, [m]))))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Grow every chain from the start like a tree; a piece that is in none of the branches can never be used.")
 def never_used(rng, harder):
     """Which piece can never be part of a chain?"""
     theme = rng.choice(list(THEMES))
@@ -260,6 +269,9 @@ def never_used(rng, harder):
     choices = [f"{t['mid'][0]} {i + 1}" for i in range(k)]
     if k == 4:
         choices.append(f"each {t['mid'][0]} can be used")
+    choices = Choices(choices, {i: f"miss a {t['thing'][0]} that uses {t['mid'][0]} {i + 1}" if i < k else
+                                f"miss that {t['mid'][0]} {bad + 1} is a dead end, or that nothing leads to it"
+                                for i in range(len(choices)) if i != bad})
     sol = (_solution_lines(head_r, mids, tail_l, lengths, theme) +
            f" {t['mid'][0].capitalize()} {bad + 1} is in none of them: it is a dead end, or nothing leads to it.")
     found_b = brute(head_r, mids, tail_l, lengths)
@@ -269,7 +281,8 @@ def never_used(rng, harder):
                     check=lambda i: (i < k and i not in used_b) or (i == k and len(used_b) == k))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Try each new piece in turn and count the chains again with a tree.")
 def extra_piece(rng, harder):
     """Reverse: which extra piece gives exactly N chains?"""
     theme = rng.choice(list(THEMES))
@@ -304,13 +317,16 @@ def extra_piece(rng, harder):
            + ", ".join(names(c) for c in ch) + f", that is {target}.")
     lab = str(k + 1)
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme),
-                    choices=[f"{l}-{r}" for l, r in cands],
+                    choices=Choices([f"{l}-{r}" for l, r in cands],
+                                    {i: f"miss that with this {t['mid'][0]} there {'is' if c == 1 else 'are'} {c} {t['thing'][0] if c == 1 else t['thing'][1]}"
+                                     for i, c in enumerate(counts) if i != ai}),
                     choice_figures=[one_piece(l, r, lab, theme, scale=15) for l, r in cands], answer=ai,
                     solution=sol,
                     check=lambda i: len(brute(head_r, mids + [cands[i]], tail_l, lengths)) == target)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Follow only the branch of the tree that starts with the piece already laid, and count where it reaches the end.")
 def start_given(rng, harder):
     """Some pieces are already laid: how many ways to finish?"""
     theme = rng.choice(list(THEMES))
@@ -335,7 +351,10 @@ def start_given(rng, harder):
            ", ".join("–".join(["H"] + [str(i + 1) for i in c] + ["T"]) for c in found if c[0] == p) +
            f". That is {ans}.")
     value = sum(1 for c in brute(head_r, mids, tail_l, lengths) if c[0] == p)
-    choices, ai = numeric_choices(ans, [len(found), ans + 1, ans - 1, k - 1], rng, lo=1, order="asc")
+    choices, ai = numeric_choices(ans, [(len(found), f"count all the {t['thing'][1]}, not only the ones that start with {t['mid'][0]} {p + 1}"),
+                                        (ans + 1, f"count one {t['thing'][0]} twice"), (ans - 1, f"miss one of the {t['thing'][1]}"),
+                                        (k - 1, f"count the {t['mid'][1]} that are left instead of the {t['thing'][1]}"),
+                                        (ans + 2, f"count two {t['thing'][1]} twice")], rng, lo=1, order="asc")
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, value))
 

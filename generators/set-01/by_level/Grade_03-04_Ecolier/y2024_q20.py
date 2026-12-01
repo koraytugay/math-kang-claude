@@ -18,6 +18,7 @@ from itertools import permutations
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
 
 META = {
@@ -26,7 +27,7 @@ META = {
     "topics": ["arithmetic", "logic"],
     "keywords": ["hiding digits", "digit figuring out", "cryptarithm"],
     "sticker": ("🃏", "Card cracker"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 SHAPES = ["tri", "circle", "square", "diamond"]
@@ -198,17 +199,31 @@ def _forced_hint(eqs):
 
 
 def digit_choices(ans, mistakes, rng):
-    """5 options that are all digits 0-9: the answer, the mistakes first, then other digits."""
-    wrong = [m for m in dict.fromkeys(mistakes) if 0 <= m <= 9 and m != ans]
+    """5 options that are all digits 0-9: the answer, the mistakes ((digit, "what you did")) first, then other digits."""
+    why = {}
+    for m, t in mistakes:
+        if 0 <= m <= 9 and m != ans:
+            why.setdefault(m, t)
+    wrong = list(why)
     rest = [d for d in range(10) if d != ans and d not in wrong]
     rng.shuffle(wrong)
     rng.shuffle(rest)
     opts = sorted((wrong + rest)[:4] + [ans])
-    return [str(o) for o in opts], opts.index(ans)
+    return Choices([str(o) for o in opts], {i: why[o] for i, o in enumerate(opts) if o in why}), opts.index(ans)
+
+
+def stop_early(eqs, syms, f):
+    """Labelled values f(digits) for digits that fit every calculation but one: the child stopped checking."""
+    out = []
+    for j in range(len(eqs)):
+        for b in solve(eqs[:j] + eqs[j + 1:], syms):
+            out.append((f(b), f"forget to check the {['first', 'second', 'third', 'fourth'][j]} calculation"))
+    return out
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Find the digit that is forced first, for example two digits add up to at most 18, then try the few digits left and check every calculation.")
 def find_digit(rng, harder):
     """Which digit is hidden under one shape?"""
     syms, eqs, a = make_puzzle(rng, 3, 2, ["+"])
@@ -218,12 +233,14 @@ def find_digit(rng, harder):
     text = _intro(name) + f"Which digit is hidden under the <b>{WORD[s]}</b>?"
     sol = _forced_hint(eqs) + f"Then try the possible digits and check both calculations: {_sol_digits(a, syms)}."
     sol_check = solve(eqs, syms)[0][s]
-    choices, ai = digit_choices(ans, [a[x] for x in syms if x != s] + [ans + 1, ans - 1, 10 - ans], rng)
+    choices, ai = digit_choices(ans, [(a[x], f"give the digit under the {WORD[x]}") for x in syms if x != s]
+                                + stop_early(eqs, syms, lambda b: b[s]), rng)
     return Question(text=text, figure=eq_pic(eqs), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, sol_check))
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Find the forced digit first, then try the few digits left and check every calculation before you work out the last one.")
 def product_all(rng, harder):
     """The original: what is shape · shape · shape?"""
     syms, eqs, a = make_puzzle(rng, 3, 2, ["+", "-"] if harder else ["+"])
@@ -237,12 +254,14 @@ def product_all(rng, harder):
            f"So {f' {word} '.join(str(a[s]) for s in ask)} = {ans}.")
     b = solve(eqs, syms)[0]
     other = value(ask, "+" if op == "*" else "*", a)
-    choices, ai = numeric_choices(ans, [other, ans + 1, ans - 1, 0, 2 * ans], rng, lo=0, order="asc")
+    choices, ai = numeric_choices(ans, [(other, "add instead of multiplying" if op == "*" else "multiply instead of adding")]
+                                  + stop_early(eqs, syms, lambda b: value(ask, op, b)), rng, lo=0, order="asc")
     return Question(text=text, figure=eq_pic(eqs + [("ask", ask, op)]), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, value(ask, op, b)))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Two cards side by side make tens and ones; find the forced digit first, then try and check every calculation.")
 def plus_minus(rng, harder):
     """Plus and minus mixed: find a two-digit number made of cards."""
     syms, eqs, a = make_puzzle(rng, 3 if not harder else 4, 2 if not harder else 3, ["+", "-"])
@@ -257,14 +276,16 @@ def plus_minus(rng, harder):
            f"So the {WORD[two[0]]} is the tens digit and the {WORD[two[1]]} the ones digit: {ans}.")
     b = solve(eqs, syms)[0]
     rev = 10 * a[two[1]] + a[two[0]]
-    choices, ai = numeric_choices(ans, [rev, a[two[0]] + a[two[1]], ans + 1, ans - 1, ans + 10], rng, lo=1,
-                                  order="asc")
+    choices, ai = numeric_choices(ans, [(rev, "swap the tens and the ones"),
+                                        (a[two[0]] + a[two[1]], "add the two digits instead of reading them as a number")]
+                                  + stop_early(eqs, syms, lambda b: number(two, b) if b[two[0]] else -1), rng, lo=1, order="asc")
     fig = eq_pic(eqs)
     return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, number(two, b)))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Start with the multiplication: think which times-table results have these digits, then check every calculation.")
 def times(rng, harder):
     """Multiplication cards, e.g. circle · circle = [triangle][circle]."""
     syms, eqs, a = make_puzzle(rng, 3, 2, ["*", "+"] if harder else ["*"])
@@ -276,12 +297,14 @@ def times(rng, harder):
            f"digits?) and check every calculation: {_sol_digits(a, syms)}. {' + '.join(str(a[s]) for s in ask)} "
            f"= {ans}.")
     b = solve(eqs, syms)[0]
-    choices, ai = numeric_choices(ans, [ans + 1, ans - 1, ans + 2, ans - 3], rng, lo=1, order="asc")
+    choices, ai = numeric_choices(ans, [(value(ask, "*", a), "multiply the digits instead of adding them")]
+                                  + stop_early(eqs, syms, lambda b: sum(b[s] for s in ask)), rng, lo=1, order="asc")
     return Question(text=text, figure=eq_pic(eqs + [("ask", ask, "+")]), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, sum(b[s] for s in ask)))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Start with the calculation that allows the fewest digits, then try and check all the calculations, not just one.")
 def four_cards(rng, harder):
     """Four shapes, three calculations."""
     syms, eqs, a = make_puzzle(rng, 4, 3, ["+", "-"] if not harder else ["+", "-", "*"], tries=300)
@@ -293,7 +316,7 @@ def four_cards(rng, harder):
     sol = (_forced_hint(eqs) + f"Start with the calculation where the fewest digits are possible, then check "
            f"all three: {_sol_digits(a, syms)}. {' + '.join(str(a[s]) for s in ask)} = {ans}.")
     b = solve(eqs, syms)[0]
-    choices, ai = numeric_choices(ans, [ans + 1, ans - 1, ans + 2, ans - 2, ans + 9], rng, lo=0, order="asc")
+    choices, ai = numeric_choices(ans, stop_early(eqs, syms, lambda b: value(ask, op, b)), rng, lo=0, order="asc")
     return Question(text=text, figure=eq_pic(eqs + [("ask", ask, op)]), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, value(ask, op, b)))
 

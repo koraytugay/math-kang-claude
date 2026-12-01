@@ -21,6 +21,7 @@ from math import gcd
 
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
 
 META = {
@@ -29,7 +30,7 @@ META = {
     "topics": ["patterns", "counting", "arithmetic"],
     "keywords": ["two repeating patterns", "shirts and cards"],
     "sticker": ("👕", "Pattern mixer"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 # Black-and-white printing: T-shirt patterns and card shapes instead of colours.
@@ -157,7 +158,8 @@ def table_pic(p1, p2, n, mark=(), block=None, scale=21):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Write both patterns under the numbers until they start again together; count the matches in one block, then multiply by the blocks.")
 def both_count(rng, harder):
     """The original: how many children have T-shirt x and card y?"""
     a, b = rng.choice([(2, 3), (3, 4), (2, 5), (3, 5)]) if harder else (2, 3)
@@ -172,13 +174,16 @@ def both_count(rng, harder):
     sol = (f"Both patterns start again together every {L} children. In each block of {L} only child number "
            f"{first} (then {first + L}, {first + 2 * L}, ...) has a {x} T-shirt and a {y} card. "
            f"{n} ÷ {L} = {n // L} blocks, so {ans}.")
-    mistakes = [n // a, n // b, n // (a + b), 2 * ans, ans // 2, n // a + n // b, ans + 1]
+    mistakes = [(n // a, f"count only the {x} T-shirts"), (n // b, f"count only the {y} cards"),
+                (n // (a + b), f"use blocks of {a} + {b} children"), (2 * ans, "count two matches in each block"),
+                (n // a + n // b, f"add the {x} T-shirts and the {y} cards"), (n // (2 * L), "make the blocks twice as long")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(p1, p2, n, x, y)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count the full blocks first, then check the children left over at the end one by one.")
 def leftover(rng, harder):
     """The row does not end at the end of a block: count the leftover children too."""
     a, b = rng.choice([(3, 4), (2, 5), (3, 5)]) if harder else rng.choice([(2, 3), (3, 2)])
@@ -196,14 +201,17 @@ def leftover(rng, harder):
     sol = (f"The patterns start again together every {L} children; in each block child number {first} matches. "
            f"{n} = {full} × {L} + {n % L}: {full} full blocks give {full}, and in the {n % L} children left "
            f"over child {full * L + first} matches too. {full} + 1 = {ans}.")
-    mistakes = [full, ans + 1, n // a, n // b, full - 1]
+    mistakes = [(full, "forget the children left over at the end"), (n // a, f"count only the {x} T-shirts"),
+                (n // b, f"count only the {y} cards"), (n // (a + b), f"use blocks of {a} + {b} children"),
+                (full + 2, "count one block too many")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, sum(1 for i in range(1, n + 1)
                                                    if p1[(i - 1) % a] == x and p2[(i - 1) % b] == y)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Each pattern repeats on its own: take away whole rounds of each pattern to see where the child falls in it.")
 def child_number(rng, harder):
     """What does child number k wear?"""
     a, b = rng.choice([(3, 4), (2, 5), (4, 3)]) if harder else (2, 3)
@@ -231,11 +239,21 @@ def child_number(rng, harder):
         for c in range(1, k + 1):
             v, g = p1[(c - 1) % a], p2[(c - 1) % b]
         return opts[i] == (v, g)
-    return Question(text=text, choices=[f"{v} T-shirt, {g} card" for v, g in opts], answer=opts.index(right),
+    def why(v, g):
+        if g == right[1]:
+            return "count the T-shirts one place off"
+        if v == right[0]:
+            return "count the cards one place off"
+        if (v, g) == (p1[k % a], p2[k % b]):
+            return f"look at child {k + 1} instead of child {k}"
+        return "count both patterns wrong"
+    return Question(text=text, choices=Choices([f"{v} T-shirt, {g} card" for v, g in opts],
+                                              {i: why(*o) for i, o in enumerate(opts) if o != right}), answer=opts.index(right),
                     solution=sol, check=walk)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Find the first child that matches, then jump one block at a time to the next ones.")
 def kth_match(rng, harder):
     """Which number does the m-th matching child have?"""
     a, b = rng.choice([(3, 4), (2, 5), (3, 5)]) if harder else (2, 3)
@@ -250,13 +268,16 @@ def kth_match(rng, harder):
             f"Which number in the row does the <b>{m}th</b> of them have?")
     sol = (f"The first one is child {first}. The patterns start again together every {L} children, so the next "
            f"ones are {first + L}, {first + 2 * L}, ... The {m}th: {first} + {m - 1} × {L} = {ans}.")
-    mistakes = [first + m * L, m * L, ans - 1, ans + 1, first * m, m * a * b + first]
-    choices, ai = numeric_choices(ans, [v for v in mistakes if v > 0], rng, lo=1, order="asc")
+    mistakes = [(first + m * L, "jump one block too many"), (m * L, "forget where the first one stands"),
+                (first * m, f"multiply the first number by {m}"), (first + (m - 1) * a * b, f"use blocks of {a} × {b} children"),
+                (first + (m - 1) * (a + b), f"use blocks of {a} + {b} children"), (ans - L, "jump one block too few")]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, positions(p1, p2, n, x, y)[m - 1]))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Write the first children down: two patterns can start again together sooner than length × length, and some pairs never happen.")
 def never_together(rng, harder):
     """Lengths with a common factor (2 and 4, 4 and 6): some pairs never happen."""
     a, b = rng.choice([(2, 4), (4, 6), (4, 2)]) if harder else rng.choice([(2, 4), (4, 2)])
@@ -277,13 +298,16 @@ def never_together(rng, harder):
            (f"In each block of {L} no child has a {x} T-shirt and a {y} card, so the answer is 0."
             if not pos else
             f"In each block of {L} child number {pos[0]} matches. {n} ÷ {L} = {n // L} blocks: {ans}."))
-    mistakes = [n // (a * b), n // a, n // b, ans + n // L, 0, n // (a * b) * 2]
+    mistakes = [(n // (a * b), f"use blocks of {a} × {b} = {a * b} instead of {L}"), (n // a, f"count only the {x} T-shirts"),
+                (n // b, f"count only the {y} cards"), (ans + n // L, "count one more match in each block"),
+                (0, "think this pair never happens"), (n // (a * b) * 2, f"use blocks of {a * b} with two matches each")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(p1, p2, n, x, y)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="List the flash times of each lamp and find the first time they agree; after that it repeats.")
 def lamps(rng, harder):
     """A different story: two lamps flashing - when do they flash together?"""
     a, b = rng.choice([(4, 6), (6, 8), (6, 9), (3, 5), (4, 10)]) if harder else rng.choice([(2, 3), (3, 4), (4, 6), (2, 5)])
@@ -297,7 +321,9 @@ def lamps(rng, harder):
     sol = (f"The big lamp flashes at {a}, {2 * a}, {3 * a}, ... and the small one at {b}, {2 * b}, {3 * b}, ... The first time both "
            f"flash is at second {L}" + (f" (not {a} × {b} = {a * b})" if L != a * b else "") +
            f", then every {L} seconds. {n} ÷ {L} = {ans}.")
-    mistakes = [n // (a * b), n // a, n // b, n // a + n // b, ans + 1, ans - 1]
+    mistakes = [(n // (a * b), f"think they flash together every {a} × {b} seconds"), (n // a, "count the flashes of the big lamp"),
+                (n // b, "count the flashes of the small lamp"), (n // a + n // b, "add the flashes of both lamps"),
+                (ans + 1, "count the flash at the start too"), (ans - 1, f"forget the flash at second {n}")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, sum(1 for t in range(1, n + 1) if t % a == 0 and t % b == 0)))
