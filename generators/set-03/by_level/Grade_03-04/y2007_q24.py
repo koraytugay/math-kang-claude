@@ -14,6 +14,7 @@ design is always symmetric left-right and top-bottom.
 from reportlab.graphics.shapes import Polygon
 from reportlab.lib import colors
 
+from kangaroo.choices import Choices
 from kangaroo import Fig, Question, value_check, variant
 from kangaroo.figures import GREY, column, row
 
@@ -23,7 +24,7 @@ META = {
     "topics": ["spatial", "geometry"],
     "keywords": ["paper folding", "fold and cut"],
     "sticker": ("❄️", "Snowflake cutter"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 Q = 4.0                     # the folded square is [0, Q] x [0, Q]; the paper is [-Q, Q] x [-Q, Q]
@@ -249,6 +250,15 @@ def _impossible(rng):
     return _dedupe(full + other), "it needs two different cuts"
 
 
+def _where(c2, corner):
+    """Picking the design of a cut at corner c2 when the cut was at `corner`."""
+    if {c2, corner} == {"side_lr", "side_tb"}:
+        return "mix up the two folds"
+    return {"centre": "think the cut was at the centre of the paper", "corner": "think the cut was at a real corner of the paper",
+            "side_lr": "think the cut was at the middle of a side of the paper",
+            "side_tb": "think the cut was at the middle of a side of the paper"}[c2]
+
+
 def _distinct_possibles(rng, n):
     out, keys = [], set()
     while len(out) < n:
@@ -260,7 +270,8 @@ def _distinct_possibles(rng, n):
     return out
 
 
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="The cut goes through four layers, so it shows four times, mirrored over both folds: the design must match left and right, and top and bottom.")
 def which_cannot(rng, harder):
     """Four designs can be made, one cannot."""
     goods = _distinct_possibles(rng, 4)
@@ -274,12 +285,14 @@ def which_cannot(rng, harder):
     after = "Which design <b>cannot</b> be made this way?"
     sol = (f"The cut goes through four layers, so it appears four times, mirrored over both folds. "
            f"Design {'ABCDE'[k]} is impossible: {why}.")
-    return Question(text=text, figure=fold_strip(), after_figure=after, choices=[f"design {c}" for c in "ABCDE"], answer=k,
+    choices = Choices([f"design {c}" for c in "ABCDE"], {i: "miss how one cut, copied four times, makes this design" for i in range(5) if i != k})
+    return Question(text=text, figure=fold_strip(), after_figure=after, choices=choices, answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
                     check=lambda i: not can_make(pics[i]))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Find where the cut corner sits on the open paper, at the centre, a real corner or the middle of a side, then mirror it four times.")
 def which_result(rng, harder):
     """The folded square with its cut is shown; which design appears when it is unfolded?"""
     corner = rng.choice(list(CORNERS))
@@ -294,20 +307,24 @@ def which_result(rng, harder):
     bad, _ = _impossible(rng)
     while design_key(bad) in {design_key(o) for o in others + [good]}:
         bad, _ = _impossible(rng)
+    why = [_where(c2, corner) for c2 in CORNERS if c2 != corner] + ["miss that one cut is copied four times, mirrored over both folds", ""]
     pics = others + [bad, good]
-    rng.shuffle(pics)
+    order = list(range(5))
+    rng.shuffle(order)
+    pics, why = [pics[i] for i in order], [why[i] for i in order]
     k = pics.index(good)
     text = INTRO + " The dark part is cut off, then the paper is unfolded."
     after = "What does the paper look like?"
     sol = (f"The cut corner is {'the centre of the paper' if corner == 'centre' else 'a real corner of the paper' if corner == 'corner' else 'the middle of a side of the paper'} "
            f"(look where the folds are). Mirrored four times it gives {WHAT[corner]}: design {'ABCDE'[k]}.")
     return Question(text=text, figure=folding_figure([cut]), after_figure=after,
-                    choices=[f"design {c}" for c in "ABCDE"], answer=k,
+                    choices=Choices([f"design {c}" for c in "ABCDE"], {i: w for i, w in enumerate(why) if i != k}), answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
                     check=lambda i: holes(pics[i]) == cut_through_layers(cut))
 
 
-@variant(difficulty=2, rungs=("aligned", "aligned"))
+@variant(difficulty=2, rungs=("aligned", "aligned"),
+         key_idea="One cut is copied four times and mirrored over both folds, so a possible design looks the same left and right, and top and bottom.")
 def which_can(rng, harder):
     """Reverse: four designs are impossible, one can be made."""
     (spec, good), = _distinct_possibles(rng, 1)
@@ -317,19 +334,23 @@ def which_can(rng, harder):
         if design_key(b) not in keys:
             keys.add(design_key(b))
             bads.append(b)
-    pics = bads + [good]
-    rng.shuffle(pics)
+            whys.append(f"miss that {why}")
+    order = list(range(5))
+    rng.shuffle(order)
+    pics, whys = [(bads + [good])[i] for i in order], [(whys + [""])[i] for i in order]
     k = pics.index(good)
     text = INTRO + " One corner of the small square is cut off, and the paper is unfolded."
     after = "Which design <b>can</b> be made this way?"
     sol = (f"A single cut appears four times, the same on the left and right and on the top and bottom. "
            f"Only design {'ABCDE'[k]} looks like that ({WHAT[spec[0]]}).")
-    return Question(text=text, figure=fold_strip(), after_figure=after, choices=[f"design {c}" for c in "ABCDE"], answer=k,
+    return Question(text=text, figure=fold_strip(), after_figure=after,
+                    choices=Choices([f"design {c}" for c in "ABCDE"], {i: w for i, w in enumerate(whys) if i != k}), answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
                     check=lambda i: can_make(pics[i]))
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Look where the cut is: at a fold the layers are joined, so the copies stay together; away from the folds they fall apart.")
 def count_pieces(rng, harder):
     """How many separate pieces of paper fall off when unfolded?"""
     corner = rng.choice(list(CORNERS))
@@ -344,13 +365,17 @@ def count_pieces(rng, harder):
               "so the cut gives 2 pieces (two notches).",
            4: "The cut is at a real corner of the paper: the four layers are not joined there, so it "
               "gives 4 separate pieces (the four corners)."}[ans]
-    choices = ["1", "2", "3", "4", "8"]
+    choices = Choices(["1", "2", "4", "8", "16"], {
+        i: t for i, t in enumerate(["think all four layers stay joined in one piece", "think the layers are joined in pairs",
+                                    "think every layer falls off as its own piece", "count two pieces for each layer",
+                                    "count four pieces for each of the four layers"]) if i != ["1", "2", "4", "8", "16"].index(str(ans))})
     return Question(text=text, figure=folding_figure([cut]), after_figure=after, choices=choices,
                     answer=choices.index(str(ans)), solution=sol,
                     check=value_check(choices, pieces_cut_off(cut_through_layers(cut))))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Each corner of the small square lands in one place on the open paper: the centre, a real corner, or the middle of a side.")
 def which_corner(rng, harder):
     """An unfolded design is shown; at which corner of the folded square was the cut made?"""
     corner = rng.choice(list(CORNERS))
@@ -361,7 +386,9 @@ def which_corner(rng, harder):
     text = (INTRO + " One corner of the small square was cut off, and after unfolding the "
             "paper looks like the bottom picture.")
     after = "Which corner was cut off?"
-    choices = ["corner A", "corner B", "corner C", "corner D", "it cannot be made with one cut"]
+    choices = Choices(["corner A", "corner B", "corner C", "corner D", "it cannot be made with one cut"],
+                      {i: f"mix up where corner {L} ends up on the unfolded paper" for i, L in enumerate("ABCD") if L != names[corner]}
+                      | {4: "miss how one cut, copied four times, makes this design"})
     sol = (f"The design shows {WHAT[corner]}. That comes from cutting corner {names[corner]} "
            f"({'where both folds meet: the centre of the paper' if corner == 'centre' else 'the real paper corner, away from the folds' if corner == 'corner' else 'where one fold meets a paper edge'}).")
     letter_at = {"A": CORNERS["side_tb"], "B": CORNERS["corner"], "C": CORNERS["side_lr"], "D": CORNERS["centre"]}
