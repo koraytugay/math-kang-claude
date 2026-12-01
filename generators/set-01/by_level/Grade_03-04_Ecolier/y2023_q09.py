@@ -25,7 +25,7 @@ META = {
     "topics": ["geometry", "spatial", "area"],
     "keywords": ["fill the shape", "jigsaw pieces", "which piece fits"],
     "sticker": ("🧱", "Brick layer"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 LETTERS = "ABCDE"
@@ -80,7 +80,8 @@ def _piece_fig(p, rng, turn, scale=13):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Start where there is least room, like a corner or a narrow arm: only one piece fits there; then see what is left.")
 def dot_piece(rng, harder):
     """The original: five pieces fill the shape; which piece lies on the dot?"""
     for _ in range(300):
@@ -128,7 +129,8 @@ def _other_piece(rng, size, avoid):
     raise RuntimeError("no other piece")
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count the squares of the hole and look at its narrowest part: the piece must fit there exactly.")
 def missing_piece(rng, harder):
     """Four pieces are in place; which piece fills the hole?"""
     pieces = None
@@ -164,7 +166,8 @@ def missing_piece(rng, harder):
                     check=lambda i: bool(hs.tilings(gap, [shown[i]], flip=True, limit=1)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count the squares to see how big the left-over piece is, then check that the others really fill the shape.")
 def left_over(rng, harder):
     """Reverse: four of the five pieces fill the shape. Which piece is left over?"""
     for _ in range(300):
@@ -200,7 +203,8 @@ def left_over(rng, harder):
     raise RuntimeError("no puzzle found")
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count the squares of the shape and of one piece, then check that the pieces really fit, starting in a corner.")
 def how_many_tiles(rng, harder):
     """Fill the shape with copies of one piece: how many are needed?"""
     tiles = {

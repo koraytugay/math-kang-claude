@@ -25,7 +25,7 @@ META = {
     "keywords": ["sums of neighbours", "sweet grid", "working backwards"],
     "sticker": ("🍬", "Sweet solver"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 PEOPLE = ["Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Maya", "Ivy"]
@@ -132,7 +132,8 @@ def _unique(rng, shape, top, tries=4000, want=None):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="A square's number is the sweets in its neighbours, not in the square itself: add up only the squares that share a side with it.")
 def forward_sum(rng, harder):
     """Easiest: the sweets are shown; add up the sweets of the neighbours of one square."""
     shape = (3, 3)
@@ -155,7 +156,8 @@ def forward_sum(rng, harder):
                     solution=sol, check=value_check(choices, check_val))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="The square at the end has only one neighbour, so its number is the sweets of that neighbour; start there.")
 def row_total(rng, harder):
     """A row of 3 or 4 squares: the number at the end is simply the sweets of its one neighbour."""
     n = rng.choice([4, 5] if harder else [3, 4])
@@ -178,7 +180,8 @@ def row_total(rng, harder):
                     check=value_check(choices, sum(sols[0].values())))
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Start where there is the least choice, at a corner, then use every square you find in the next number.")
 def small_grid(rng, harder):
     """A 2 x 3 grid: how many sweets in all six squares?"""
     shape = (2, 3)
@@ -204,7 +207,8 @@ def star_values(shape, shown, star):
     return {s_[star] for s_ in sols}
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Start at a corner, which has only two neighbours, and use every square you find in the next number until you reach the ? square.")
 def one_square(rng, harder):
     """3 x 3: how many sweets in the square with the question mark (its own number is hidden)?"""
     shape = (3, 3)
@@ -220,13 +224,19 @@ def one_square(rng, harder):
     sol = (f"The sweets in the whole grid must be {_rows_text(shape, sw)} (start at a corner, which has only "
            f"two neighbours, and check every number: {_check_story(shape, sw, shown)}). "
            f"The square with the question mark has {ans}.")
-    choices, ai = numeric_choices(ans, [], rng, lo=1, order="asc")
+    around = neighbours(shape, star)
+    mistakes = [(sums_of(shape, sw)[star], "give the sweets around it, not the sweets in it"),
+                (len(around), "count its neighbours")]
+    mistakes += [(shown[c], "give the number written in a neighbouring square") for c in around if c in shown]
+    mistakes += [(sw[c], "give the sweets of a neighbouring square") for c in around]
+    choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     values = star_values(shape, shown, star)
     return Question(text=text, figure=grid_pic(shape, pic, star=star), choices=choices, answer=ai, solution=sol,
                     check=lambda i: values == {int(choices[i])})
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Start at a corner, which has the fewest neighbours, and use every square you find in the next number.")
 def grid_total(rng, harder):
     """The original: 3 x 3 grid, how many sweets in all nine squares?"""
     shape = (3, 3)
@@ -247,7 +257,8 @@ def grid_total(rng, harder):
                     check=value_check(choices, sum(sols[0].values())))
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Start at a corner and find the squares one by one, using each new square in the next number.")
 def one_row(rng, harder):
     """Same 3 x 3 puzzle as the contest, but ask for one row: how many sweets in the top / middle / bottom row?"""
     shape = (3, 3)

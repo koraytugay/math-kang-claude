@@ -27,7 +27,7 @@ META = {
     "keywords": ["secret number", "same number from each", "compare totals"],
     "sticker": ("🤫", "Secret keeper"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Karin", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -130,7 +130,8 @@ def one_original(rng, n, s, results, diff, added=False, story=0.0):
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=diff, check=check)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Taking the same number from each of three numbers makes the total smaller by three times that number; find it, then add it back.")
 def which_original(rng, harder):
     """The contest question: three numbers, a secret number taken from each."""
     s, results = make(rng, 3, range(5, 13) if harder else range(2, 6),
@@ -138,7 +139,8 @@ def which_original(rng, harder):
     return one_original(rng, 3, s, results, 1, story=0.3)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Adding the same number to each of three numbers makes the total bigger by three times that number.")
 def secret_added(rng, harder):
     """The other way round: the secret number is ADDED to each number - the total grows by three times it."""
     s, results = make(rng, 3, range(5, 13) if harder else range(2, 6),
@@ -147,7 +149,8 @@ def secret_added(rng, harder):
     return one_original(rng, 3, s, sorted(results, reverse=True), 2, added=True, story=0.5)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Compare the totals: they differ by three times the secret number.")
 def find_the_secret(rng, harder):
     """Easier: only the first part - what is the secret number?"""
     n = 3
@@ -167,7 +170,8 @@ def find_the_secret(rng, harder):
                     check=value_check(choices, found[0][0] if len(found) == 1 else -1))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="With four numbers, the total changes by four times the secret number.")
 def four_numbers(rng, harder):
     """Four numbers: the total goes down by FOUR times the secret number."""
     s, results = make(rng, 4, range(4, 11) if harder else range(2, 6),
@@ -175,7 +179,8 @@ def four_numbers(rng, harder):
     return one_original(rng, 4, s, results, 3, story=0.5)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find the secret number from the number you know, then add it back to every result.")
 def find_the_sum(rng, harder):
     """Turned round: one original number is known - what was the sum of the original numbers?"""
     n = 4 if harder else 3
@@ -200,7 +205,8 @@ def find_the_sum(rng, harder):
                     check=value_check(choices, sums.pop() if len(sums) == 1 else -1))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Take the secret number from each original number: the totals differ by as many times the secret number as there are numbers.")
 def missing_result(rng, harder):
     """Turned round: the secret number and two of the results are known - what is the third result?"""
     n = 3

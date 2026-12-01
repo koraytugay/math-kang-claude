@@ -31,7 +31,7 @@ META = {
     "keywords": ["road tiles", "which roads meet", "travel from to"],
     "sticker": ("🛣️", "Road tiler"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 ROAD = colors.Color(0.78, 0.78, 0.78)
@@ -280,7 +280,8 @@ def check_rules(tile, rules):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Start at the house, follow only the roads that meet, and list every house you reach.")
 def visit(rng, harder):
     """One tile is in place: which house can you reach (or not reach) from a house?"""
     cannot = rng.random() < 0.5
@@ -311,7 +312,8 @@ def visit(rng, harder):
                     difficulty=1, check=check)
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="For each tile, follow the roads from the start house and list the houses you reach; then check every rule, the 'not' one too.")
 def which_tile(rng, harder):
     """Pick the one tile that does all the rules."""
     rules, tiles = pick_tiles(rng, harder, 2 if harder else 1, 1)
@@ -330,7 +332,8 @@ def which_tile(rng, harder):
                     check=lambda i: check_rules(tiles[i], rules))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Check every tile on its own against all the rules, the 'not' one too, then find the pair.")
 def two_tiles(rng, harder):
     """The original: two of the five tiles fit; the options are pairs."""
     rules, tiles = pick_tiles(rng, harder, 2, 2)
@@ -364,7 +367,8 @@ def two_tiles(rng, harder):
                     difficulty=2, check=check)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Check every tile against all the rules, one by one; do not stop at the first one that fits.")
 def how_many_fit(rng, harder):
     """Count the tiles that fit - every tile must be checked, there is no stopping early."""
     n_good = rng.choice([0, 1, 2, 3])
@@ -389,7 +393,8 @@ def how_many_fit(rng, harder):
                     difficulty=3, check=lambda i: int(ch[i]) == count)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Follow the roads from each house and list what it reaches, then check each sentence against your list.")
 def true_sentence(rng, harder):
     """One tile in place, five sentences with "can" and "cannot": only one is true."""
     while True:          # enough pairs that are joined and that are not

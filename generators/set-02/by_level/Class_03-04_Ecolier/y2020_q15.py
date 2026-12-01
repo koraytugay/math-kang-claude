@@ -37,7 +37,7 @@ META = {
     "keywords": ["crown tokens", "matching sides", "turning tokens"],
     "sticker": ("🔷", "Token turner"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Amelie", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -243,19 +243,22 @@ def crown_question(rng, t, placed, dist, diff):
 
 
 # ------------------------------------------------------------------ questions
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="One known number fixes a whole token; copy the number across each shared side and work round one token at a time.")
 def contest_crown(rng, harder):
     """The contest question: the contest token, four (three) tokens placed, X a few tokens away."""
     return crown_question(rng, CONTEST, 3 if harder else 4, rng.choice([4, 5]) if harder else rng.choice([3, 4]), 1)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Copy the number across the shared side, then turn the next token until that number is in the right place.")
 def next_token(rng, harder):
     """Easier: X is on the token right next to the placed ones (two tokens away when harder)."""
     return crown_question(rng, CONTEST, rng.choice([3, 4]), 2 if harder else 1, 1)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="The numbers always go round in the same order on every token, so one known number fixes the whole token.")
 def other_token(rng, harder):
     """Another token, with the numbers in a mixed-up order: the same method."""
     t = [1] + rng.sample([2, 3, 4, 5], 4)
@@ -266,7 +269,8 @@ def other_token(rng, harder):
     return crown_question(rng, t, 2 if harder else 3, rng.choice([4, 5]) if harder else rng.choice([3, 4]), 2)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Start from the one known number: it fixes its token, then copy numbers across the shared sides token by token.")
 def one_number_known(rng, harder):
     """Turned round: no whole token is placed - only one number is written in one triangle."""
     if harder:
@@ -290,7 +294,8 @@ def one_number_known(rng, harder):
                     check=lambda i: got == {i + 1})
 
 
-@variant(difficulty=2, rungs=("aligned", "aligned"))
+@variant(difficulty=2, rungs=("aligned", "aligned"),
+         key_idea="Work round the crown token by token and watch how each one is turned: the turns repeat.")
 def five_apart(rng, harder):
     """The shortcut: the token 5 places round the crown is turned exactly like the filled-in one."""
     t = CONTEST if not harder else [1] + rng.sample([2, 3, 4, 5], 4)

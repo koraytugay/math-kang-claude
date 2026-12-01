@@ -25,7 +25,7 @@ META = {
     "keywords": ["meeting on stairs", "towards each other", "closer each time"],
     "sticker": ("🐇", "Bunny chaser"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 PAIRS = [("kangaroo", "rabbit"), ("cat", "mouse"), ("bear", "fox"), ("frog", "snail"), ("dog", "duck")]
@@ -99,7 +99,8 @@ def setup(a, b, up, down, top, start=0):
 
 
 # ------------------------------------------------------------------ questions
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Add the two moves: together they get that many steps closer each time; find how many times, then where the one from the bottom is.")
 def where_they_meet(rng, harder):
     """The contest question: on which step do they meet?"""
     a, b = PAIRS[0] if rng.random() < 0.4 else rng.choice(PAIRS)
@@ -115,7 +116,8 @@ def where_they_meet(rng, harder):
                     check=value_check(choices, walk(top, up, down)))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Add the two moves to see how much closer they get each time; find how many times, then how far the one coming down went.")
 def how_far_down(rng, harder):
     """The same walk, but the question is about the one coming down: how many steps has it gone down?"""
     a, b = rng.choice(PAIRS)
@@ -145,7 +147,8 @@ def how_far_down(rng, harder):
                     check=value_check(choices, gone))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Add the two moves: together they get that many steps closer each time, so share out the distance between them.")
 def how_many_times(rng, harder):
     """Easier: only the middle step - how many times do they move before they meet?"""
     a, b = rng.choice(PAIRS)
@@ -167,7 +170,8 @@ def how_many_times(rng, harder):
                     check=value_check(choices, n if lo == hi else -1))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="When both go the same way, the gap closes only by the difference of their moves.")
 def catch_up(rng, harder):
     """The contrast: both go UP, the faster one catches the slower one - the gap closes by the difference."""
     a, b = rng.choice(PAIRS)
@@ -196,7 +200,8 @@ def catch_up(rng, harder):
                     answer=ai, solution=sol, difficulty=3, check=value_check(choices, lo if lo == hi else -1))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find how many times they moved from where the one going up is, then share out the steps the other came down.")
 def how_fast_down(rng, harder):
     """Turned round: we know where they meet - how many steps does the one coming down take each time?"""
     a, b = rng.choice(PAIRS)
@@ -218,7 +223,8 @@ def how_fast_down(rng, harder):
                     check=value_check(choices, ok[0] if len(ok) == 1 else -1))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Only the gap between them counts: take the head start away first, then add the two moves.")
 def head_start(rng, harder):
     """Twist: the one going up starts part of the way up, so the gap is not the whole staircase."""
     a, b = rng.choice(PAIRS)

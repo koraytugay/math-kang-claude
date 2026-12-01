@@ -35,7 +35,7 @@ META = {
     "keywords": ["no two alike", "scoops and toppings", "pairing up"],
     "sticker": ("🍦", "Scoop sorter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 
@@ -245,7 +245,8 @@ def not_possible_question(rng, p, diff):
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=diff, check=check)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Start with the biggest group: if its scoops are all different and it has as many as there are toppings, it uses every topping.")
 def not_possible(rng, harder):
     """The contest question: 3 kinds x 3 toppings, which combination can never happen?"""
     if harder:
@@ -255,7 +256,8 @@ def not_possible(rng, harder):
     return not_possible_question(rng, p, 1)
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Start with the biggest group and see which toppings it must use, cross those off, then go on to the next group.")
 def small_not_possible(rng, harder):
     """The same question with only 4-5 people (3 kinds of scoop and 4 toppings, 6-7 people, when harder)."""
     if harder:
@@ -270,7 +272,8 @@ def chain(p):
     return any(p["rows"][i] >= 2 for i, _, _ in p["steps"][1:])
 
 
-@variant(difficulty=2, rungs=("harder", "harder"))
+@variant(difficulty=2, rungs=("harder", "harder"),
+         key_idea="Work out the toppings group by group, starting with the biggest group, and cross off what is used.")
 def which_is_possible(rng, harder):
     """Turned round: four of the combinations never happen - which one does?"""
     if harder:
@@ -302,7 +305,8 @@ def which_is_possible(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=2, check=check)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Hand out the toppings group by group, starting with the biggest, crossing off what each group uses.")
 def which_topping(rng, harder):
     """Work out the toppings group by group: which one does the single scoop (worked out last) get?"""
     rs, cs, ns = ([3, 4], [4], [7, 8]) if harder else ([3], [3], [6])
@@ -327,7 +331,8 @@ def which_topping(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=2, check=check)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Try the different ways to hand out the toppings and look for the combination that is in every one of them.")
 def must_be_made(rng, harder):
     """Several ways to hand out the toppings: which combination is made in every one of them?"""
     for _ in range(4000):

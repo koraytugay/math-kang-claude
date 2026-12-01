@@ -26,7 +26,7 @@ META = {
     "topics": ["arithmetic", "logic"],
     "keywords": ["colour cards", "row sums", "same colour same number"],
     "sticker": ("🟫", "Colour code breaker"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 FILL = {"white": colors.white, "grey": colors.Color(0.72, 0.72, 0.72),
@@ -101,7 +101,8 @@ def colour_mistakes(v, asked):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Solve the row with a single colour first; then the next row has only one unknown colour.")
 def chain(rng, harder):
     """One row has a single colour: solve it, then the next row has only one unknown colour."""
     a, b, c = rng.sample(COLOURS, 3)
@@ -140,7 +141,8 @@ def add_rows_puzzle(rng, harder):
     return a, b, c, v, rows, grid, sums
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Put two rows together or take one from another until a row has only one unknown colour.")
 def put_rows_together(rng, harder):
     """The original question: two rows together have 3 of each of two colours."""
     a, b, c, v, rows, grid, sums = add_rows_puzzle(rng, harder)
@@ -165,7 +167,8 @@ def put_rows_together(rng, harder):
                     difficulty=2, check=row_check(grid, sums, {asked: 1}, ch))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="When two rows differ in one card only, the difference of their sums is the difference of those two cards.")
 def compare_rows(rng, harder):
     """Two rows differ in one card only: the difference of the sums is the difference of those cards."""
     a, b, c = rng.sample(COLOURS, 3)
@@ -191,7 +194,8 @@ def compare_rows(rng, harder):
                     difficulty=2, check=row_check(grid, sums, {a: 1}, ch))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="The row sums and the column sums both add up to all the cards together.")
 def missing_column(rng, harder):
     """Twist: row sums and column sums both add up to all the cards - no colour needed."""
     k = 4 if harder else 3
@@ -223,7 +227,8 @@ def missing_column(rng, harder):
                     difficulty=3, check=value_check(ch, int(linear_value(eqs, col_target))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find the colours from the rows you know first, then add up the row that is missing.")
 def find_the_row_sum(rng, harder):
     """Turned around: one row sum is missing - find the colours from the other rows first."""
     a, b, c, v, rows, grid, sums = add_rows_puzzle(rng, harder)

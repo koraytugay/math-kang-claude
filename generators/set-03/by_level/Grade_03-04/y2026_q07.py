@@ -28,7 +28,7 @@ META = {
     "keywords": ["cutting a paper stack", "squares and rectangles", "hidden parts"],
     "sticker": ("🥞", "Stack slicer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "harder", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 PEOPLE = [("Ann", "she"), ("Mia", "she"), ("Lena", "she"), ("Tom", "he"), ("Ben", "he"), ("Omar", "he")]
@@ -266,13 +266,15 @@ def _squares_question(rng, harder, n_v, n_h):
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys)[1]))
 
 
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="Cut each sheet on its own, also the hidden part under the sheets on top, then check which pieces have equal sides.")
 def stack_cut(rng, harder):
     """The original: three squares, one vertical and one horizontal cut; how many squares?"""
     return _squares_question(rng, harder, 1, 1)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Count the pieces of each sheet on its own: the parts hidden under other sheets are cut too.")
 def all_pieces(rng, harder):
     """How many pieces altogether (hidden pieces count too)?"""
     name, colours, S, sheets, xs, ys, intro = _setup(rng, harder, 1, 1)
@@ -289,7 +291,8 @@ def all_pieces(rng, harder):
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys)[0]))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Cut each sheet on its own, then look at every piece: a square needs all its sides equal.")
 def not_squares(rng, harder):
     """Reverse: how many pieces are NOT squares?"""
     name, colours, S, sheets, xs, ys, intro = _setup(rng, harder, 1, 1)
@@ -326,7 +329,8 @@ def _hidden_choices(sheets, xs, ys):
             and _seen_squares(sheets, xs, ys, i) != count([sheets[i]], xs, ys)[1]]
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Look at the whole sheet, also the part hidden under the others, and cut it along every line.")
 def one_colour(rng, harder):
     """Squares of one colour that lies under another sheet (so part of it is hidden)."""
     n_v, n_h = rng.choice([(1, 1), (2, 1), (1, 2)])
@@ -348,7 +352,8 @@ def one_colour(rng, harder):
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys, which=i)[1]))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Cut each sheet on its own, line by line, and keep track of every piece, also the hidden ones.")
 def three_cuts(rng, harder):
     """Three cut lines (two in one direction): more pieces to keep track of."""
     two_v = rng.random() < 0.5

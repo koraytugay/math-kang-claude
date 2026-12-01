@@ -36,7 +36,7 @@ META = {
     "topics": ["logic"],
     "keywords": ["rule out cards", "only one fits", "postcard clues"],
     "sticker": ("📮", "Postcard sorter"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 SENDERS = ["Jan", "Mia", "Tom", "Ella", "Sam", "Nina"]
@@ -273,7 +273,8 @@ def numbered_cards(cards):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Start with the clue that fits only one card, cross that card out, then check the other clues again.")
 def postcards(rng, harder):
     """The original: some clues fit two cards; the asked friend has only a "not" clue."""
     story = rng.choice(STORIES)
@@ -283,7 +284,8 @@ def postcards(rng, harder):
     return ask_card(rng, pz, story, sender, pz["target"])
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="A clue that fits two cards is settled when one of the cards already belongs to someone else.")
 def two_cards_fit(rng, harder):
     """Ask about the friend whose clue fits two cards: one of them is already someone else's."""
     story = rng.choice(STORIES)
@@ -296,7 +298,8 @@ def two_cards_fit(rng, harder):
     return ask_card(rng, pz, story, sender, rng.choice(candidates(pz)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Settle one friend at a time: each card you give away can decide the next clue.")
 def chain(rng, harder):
     """Two clues fit two cards each: you can only settle one after the other."""
     story = rng.choice(STORIES)
@@ -305,7 +308,8 @@ def chain(rng, harder):
     return ask_card(rng, pz, story, sender, pz["target"])
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Work out every friend's card first, crossing cards out as you go, then look at who has that card.")
 def whose_card(rng, harder):
     """Turned around: who gets card number k? The card fits the clues of several friends."""
     story = rng.choice(STORIES)
@@ -334,7 +338,8 @@ def whose_card(rng, harder):
                     answer=names.index(right), solution=sol, check=check)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Give out the cards one friend at a time, starting with the clue that fits only one card; the card nobody gets is left.")
 def card_left_over(rng, harder):
     """Five cards, four friends: which card does nobody get?"""
     sender = rng.choice(SENDERS)
@@ -373,7 +378,8 @@ def card_left_over(rng, harder):
                     solution=sol, check=check)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Leave out one clue at a time and check whether the other clues still decide every card.")
 def clue_not_needed(rng, harder):
     """Which clue could be left out, and you would still know every card?"""
     story = rng.choice(STORIES)

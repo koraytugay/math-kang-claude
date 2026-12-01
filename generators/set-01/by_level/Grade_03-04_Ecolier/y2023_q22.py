@@ -27,7 +27,7 @@ META = {
     "topics": ["spatial", "logic"],
     "keywords": ["turning machine", "quarter turns", "machine order"],
     "sticker": ("⚙️", "Machine master"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Else", "Mia", "Tom", "Anna", "Leo", "Sara"]
@@ -123,7 +123,8 @@ def _all(length, letters="RS"):
     return out
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="The corner mark counts all the turns, but the picture only the turns after it was printed; check each order with that.")
 def which_order(rng, harder):
     """The original: which order of machines gives this picture?"""
     n = 4 if harder else 3
@@ -169,7 +170,8 @@ def which_order(rng, harder):
                     check=lambda i: run(choices[i]) == target)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Follow the machines in order: every turn moves the corner mark, but the picture only turns after it is printed.")
 def which_picture(rng, harder):
     """Forwards: the order is given; which picture comes out?"""
     n = 5 if harder else 4
@@ -206,7 +208,8 @@ def which_picture(rng, harder):
                     check=lambda i: (opts[i][0], [opts[i][1]]) == run(seq))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Work out how far the corner mark and the picture each had to turn, then use as few turns as possible.")
 def fewest_turns(rng, harder):
     """How often at least must machine R be used to get this picture?"""
     mark, k = rng.randrange(4), rng.randrange(4)
@@ -232,7 +235,8 @@ def fewest_turns(rng, harder):
                     check=value_check(choices, best))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="A turn to the left undoes a turn to the right, so count the turns of the corner mark and of the picture separately.")
 def left_machine(rng, harder):
     """Twist: a third machine L turns anticlockwise."""
     n = 4 if harder else 3

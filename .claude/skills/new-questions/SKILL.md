@@ -43,7 +43,10 @@ because the practice website uses them:
   a missing sticker, a reused name or emoji, or a clash with `stickers.js`).
 - **Mistake labels**: give wrong options as `(value, "what you did")` pairs in `numeric_choices` /
   `text_choices` - a verb phrase to the child that fits "Did you ...?" and "This is what you get if you ...",
-  e.g. `(front, "count only the cubes you can see")`. Label every deliberate mistake.
+  e.g. `(front, "count only the cubes you can see")`. Label **every** wrong option (picture options:
+  `Choices(labels, {i: "what you did"})`), worked out from the question's numbers, no filler numbers.
+- **Key idea** per variant: `@variant(difficulty=..., key_idea="...")`, one sentence to the child with the
+  method (never the calculation or the answer); shown after a second wrong pick.
 - Keep the contest's wording when the "unclear" part is the trap the question teaches (do not add
   "different" to "How many common letters ...?").
 - No `teach()` page and no `@warmup`s: the kids don't use them (parent, 2026-11-16).

@@ -29,7 +29,7 @@ META = {
     "keywords": ["fence poles", "one more post", "growing fence"],
     "sticker": ("🪵", "Fence builder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Lonneke", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -119,7 +119,8 @@ def solve_text(L, rails, high):
 
 
 # ------------------------------------------------------------------ questions
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Split the fence into rails and posts: each row of rails has one pole per metre, and there is one more post than metres.")
 def how_many_poles(rng, harder):
     """The contest question: the picture shows a short fence (2 rails, posts 2 high), how many for a longer one?"""
     L0 = rng.choice([3, 4, 5])
@@ -139,7 +140,8 @@ def how_many_poles(rng, harder):
                     check=value_check(choices, len(fence(L, 2, 2))))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Count the rails and the posts separately: one rail per metre, and one more post than metres.")
 def a_bit_longer(rng, harder):
     """Easier: one row of rails and posts one pole high, and only a little longer than the picture."""
     rails, high = (1, 2) if harder else (1, 1)
@@ -155,7 +157,8 @@ def a_bit_longer(rng, harder):
                     check=value_check(choices, len(fence(L, rails, high))))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Split any fence into rails and posts: each row of rails has one pole per metre, and there is one more post than metres.")
 def other_fence(rng, harder):
     """A fence of another shape (3 rows of rails, posts 3 high, ...): the same split into rails and posts."""
     rails, high = rng.choice([(1, 2), (1, 3), (2, 3), (3, 3)])
@@ -171,7 +174,8 @@ def other_fence(rng, harder):
                     check=value_check(choices, len(fence(L, rails, high))))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Work out how many poles one metre more needs, then see how many metres the pile is enough for.")
 def how_long(rng, harder):
     """Turned round: she has a pile of poles - how long is the longest fence she can build?"""
     rails, high = rng.choice([(2, 2), (1, 2), (2, 3)]) if harder else (2, 2)
@@ -197,7 +201,8 @@ def how_long(rng, harder):
                     difficulty=3, check=value_check(choices, best))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Only the new part needs poles: count the rails and the posts for the extra metres.")
 def make_it_longer(rng, harder):
     """Twist: the fence in the picture is already built - how many MORE poles to make it longer?"""
     rails, high = rng.choice([(2, 3), (3, 3)]) if harder else (2, 2)
@@ -220,7 +225,8 @@ def make_it_longer(rng, harder):
                     difficulty=3, check=value_check(choices, len(new)))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Each side of the ladder grows by one pole per metre, and the rungs are one more than the metres.")
 def ladder(rng, harder):
     """The same idea in another place: a ladder - the sides grow by one pole per metre, and there is one
     more rung than metres."""

@@ -28,7 +28,7 @@ META = {
     "topics": ["logic", "spatial", "counting"],
     "keywords": ["colouring circles", "fewest colours", "neighbours different"],
     "sticker": ("🎨", "Colour wizard"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 COLOURS = ["red", "blue", "yellow"]
@@ -149,7 +149,8 @@ def _mistakes(n, edges, k):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Look for circles that are all joined to each other: they need different colours; then colour step by step to show that is enough.")
 def fewest_colours(rng, harder):
     """The original: what is the smallest number of colours?"""
     pos, edges = rng.choice(pool(harder))
@@ -172,7 +173,8 @@ def fewest_colours(rng, harder):
                     answer=ai, solution=sol, check=value_check(choices, min_colours(n, edges)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Look for animals that must all be apart from each other: they need different cages; then place the rest one by one.")
 def zoo_cages(rng, harder):
     """Same idea, new story: animals that must not share a cage."""
     pos, edges = rng.choice(pool(harder))
@@ -202,7 +204,8 @@ def zoo_cages(rng, harder):
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, min_colours(n, edges)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Go around the ring giving the colours in turns: an even ring closes with 2, an odd ring needs a third.")
 def hand_in_hand(rng, harder):
     """A ring of children: even ring 2 shirts, odd ring 3 - even with no triangle."""
     n = rng.choice([7, 8, 9, 10, 11, 12] if harder else [5, 6, 7, 8])
@@ -255,7 +258,8 @@ def _possible(n, edges, fixed, q):
     return out
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Look at the circles joined to the ? circle: the colour it gets must be different from all of theirs.")
 def which_colour(rng, harder):
     """Some circles are already coloured: which colour must the circle with ? get?"""
     choices3 = [g for g in pool(harder) if _fewest(len(g[0]), g[1]) == 3]
@@ -338,7 +342,8 @@ def _two_colourable_without(n, edges, v):
     return True
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find the circles that are all joined to each other: one of them must go for 2 colours to be enough.")
 def take_one_away(rng, harder):
     """Reverse: only 2 colours - which circle must be taken away?"""
     a, b = rng.choice([(3, 5), (5, 5), (5, 3), (3, 7)] if harder else [(3, 3), (3, 5), (5, 3)])

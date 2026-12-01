@@ -29,7 +29,7 @@ META = {
     "keywords": ["piece left over", "puzzle pieces", "count the squares"],
     "sticker": ("💝", "Heart puzzler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 RED = colors.Color(0.9, 0.16, 0.16)
@@ -191,7 +191,8 @@ def _sizes_text(shown, labels):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count the squares: all the pieces minus the empty squares is the size of the piece left over; then check the others fit.")
 def leave_out(rng, harder):
     """The original: the size of the left-over piece is unique, so counting finds it."""
     def sizes(rng):
@@ -217,7 +218,8 @@ def leave_out(rng, harder):
                     answer=k, solution=sol, check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j != i]))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Counting gives the size of the left-over piece, then the shape decides: check which pieces really fill the space.")
 def same_size(rng, harder):
     """Two pieces have the size of the left-over piece: counting gives two, the shape decides."""
     def sizes(rng):
@@ -271,7 +273,8 @@ def _left_after(hole, pieces):
     return out
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count the empty squares and the squares of the pieces you have; the difference is the size of the lost piece.")
 def missing_size(rng, harder):
     """Reverse: one piece is lost. How many squares does the lost piece have?"""
     def sizes(rng):
@@ -300,7 +303,8 @@ def missing_size(rng, harder):
                     solution=sol, check=lambda i: found == {int(choices[i].split()[0])})
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Count first: the two left-over pieces together have the extra squares; then check the other four really fit.")
 def two_left(rng, harder):
     """Six pieces, four are needed: which two are left out?"""
     def sizes(rng):
@@ -333,7 +337,8 @@ def two_left(rng, harder):
                     check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j not in opts[i]]))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="When every piece has the same size, counting cannot help: start where the white shape is narrowest and try the pieces there.")
 def all_same(rng, harder):
     """Twist: every piece has the same number of squares, so counting cannot help."""
     s = 5 if harder else 4
@@ -350,5 +355,6 @@ def all_same(rng, harder):
            f"narrowest or has a corner: only a few pieces fit there. Pieces "
            f"{', '.join(labels[i] for i in range(5) if i != k)} fill the white squares exactly, "
            f"so {he} leaves out {labels[k]}.")
-    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=Choices(labels),
+    choices = Choices(labels, {i: "miss that the other pieces leave a gap without this one" for i in range(5) if i != k})
+    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=choices,
                     answer=k, solution=sol, check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j != i]))

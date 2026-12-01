@@ -26,7 +26,7 @@ META = {
     "keywords": ["ant path", "up and across", "pyramid of cubes"],
     "sticker": ("🐜", "Ant trail"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 CUBE = colors.Color(0.88, 0.88, 0.88)
@@ -97,7 +97,8 @@ def cm(v):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Add up all the pieces going up, all the pieces going down and all the flat pieces separately.")
 def stairs(rng, harder):
     """Whole-cube steps: from the floor, up the stairs, over the top and down the back."""
     n = rng.choice([4, 5]) if harder else 3
@@ -119,7 +120,8 @@ def stairs(rng, harder):
                     difficulty=1, check=value_check(ch, int(length(pts) * s)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Add the ups, the downs and the flat parts separately, and look closely: some steps are only half a cube.")
 def over_the_pyramid(rng, harder):
     """The original: the ledges are only half a cube."""
     n = rng.choice([4, 5]) if harder else 3
@@ -144,7 +146,8 @@ def over_the_pyramid(rng, harder):
                     difficulty=2, check=value_check(ch, int(length(pts) * s)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="The flat parts are as long as the floor; only the pieces going up and coming down are extra.")
 def how_much_longer(rng, harder):
     """Twist: over the pyramid vs. along the floor - only the ups and downs are extra."""
     n = rng.choice([4, 5]) if harder else rng.choice([3, 4])
@@ -169,7 +172,8 @@ def how_much_longer(rng, harder):
                     difficulty=2, check=value_check(ch, int((length(pts) - floor) * s)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Go along the path tower by tower: every way down into a gap counts, and every way up again too.")
 def over_the_towers(rng, harder):
     """Towers of different heights in a row: down into every gap counts too."""
     k = 6 if harder else 5
@@ -196,7 +200,8 @@ def over_the_towers(rng, harder):
                     difficulty=3, check=value_check(ch, int(length(pts) * s)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Write the path as a number of cube sides: the ups, the downs and the flat parts, then share out the length.")
 def find_the_cube(rng, harder):
     """Turned around: the path length is known - how big is one cube?"""
     n = rng.choice([4, 5]) if harder else 3

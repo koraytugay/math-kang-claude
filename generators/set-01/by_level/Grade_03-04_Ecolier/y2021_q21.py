@@ -24,7 +24,7 @@ META = {
     "keywords": ["fair sharing", "common multiples", "more needed"],
     "sticker": ("🍰", "Fair sharer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-24)
-    "version": 1,
+    "version": 2,
 }
 
 # (things, one thing, group of people)
@@ -183,7 +183,8 @@ def build(rng, spec, ans, story, diff):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="List the numbers that share evenly for every 'divides evenly' clue, then test each one against the 'more would be needed' clue.")
 def more_needed_clue(rng, harder):
     """The contest question: divides evenly between a few numbers, but 'k more would be needed' for p."""
     if harder:
@@ -195,7 +196,8 @@ def more_needed_clue(rng, harder):
     return build(rng, spec, ans, rng.choice(STORIES), 1)
 
 
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="List the numbers that share evenly for every 'divides evenly' clue, then test each one against the 'left over' clue.")
 def left_over_clue(rng, harder):
     """The same search, but the last clue says how many are LEFT OVER (no backwards thinking)."""
     if harder:
@@ -207,7 +209,8 @@ def left_over_clue(rng, harder):
     return build(rng, spec, ans, rng.choice(STORIES), 1)
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Find the next number that shares evenly between all of them, then see how far the box is from it.")
 def how_many_to_add(rng, harder):
     """Reverse: a box has some, how many must be added so it divides evenly between all of them?"""
     name = rng.choice(NAMES)
@@ -241,7 +244,8 @@ def how_many_to_add(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, difficulty=2, check=check)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="List the numbers that share evenly for every clue, but only those between the two limits, then test the last clue.")
 def between_numbers(rng, harder):
     """The same clues, but the box holds 'more than ... and fewer than ...' so the numbers do not start at 1."""
     if harder:
@@ -253,7 +257,8 @@ def between_numbers(rng, harder):
     return build(rng, spec, ans, rng.choice(STORIES), 2)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="List the numbers that fit the 'divides evenly' clues, then test each one against both 'cannot be divided evenly' clues.")
 def two_backwards_clues(rng, harder):
     """Twist: two 'cannot be divided evenly' clues, so the search needs a second test."""
     if harder:

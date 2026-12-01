@@ -38,7 +38,7 @@ META = {
     "keywords": ["hidden cubes", "cube views", "black and white cubes"],
     "sticker": ("👀", "Side peeker"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 PEOPLE = ["Lily", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Maya"]
@@ -269,7 +269,8 @@ def _view_question(rng, side, mode):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Count the cubes you can see on the faces of the drawing; the hidden ones are all the cubes minus those.")
 def hidden_cubes(rng, harder):
     """How many cubes can you not see at all?"""
     n = rng.choice([3, 4] if harder else [2, 3])
@@ -295,7 +296,8 @@ def hidden_cubes(rng, harder):
                     choices=choices, answer=ai, solution=sol, check=check)
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Count the black cubes you can see on every face first, then the colour total tells you how many are hidden.")
 def hidden_black(rng, harder):
     """Given the totals: how many black (or white) cubes are hidden?"""
     name = rng.choice(PEOPLE)
@@ -331,19 +333,22 @@ def hidden_black(rng, harder):
                     check=value_check(choices, truth))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Copy the cubes you can see onto the other faces, turning the picture the right way, then fill in the hidden colour.")
 def easy_view(rng, harder):
     """The hidden cubes all have one colour: what does she see from the left / from behind?"""
     return _view_question(rng, rng.choice(["left", "back"]) if harder else "left", "easy")
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Copy the cubes you can see onto the left face first, then use the colour totals for the cubes you cannot see.")
 def left_view(rng, harder):
     """The original: totals of black and white given; what could she see from the left?"""
     return _view_question(rng, "left", "count")
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Copy the cubes you can see onto the back face, turning the picture the right way round, then use the colour totals.")
 def back_view(rng, harder):
     """The same from behind."""
     return _view_question(rng, "back", "count")

@@ -24,7 +24,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["houses and streets", "north south east west", "two ways to split"],
     "sticker": ("🏘️", "Street planner"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 STREET = colors.Color(0.55, 0.55, 0.55)
@@ -137,7 +137,8 @@ def _facts(*facts, lead="Two streets cross in a village (see the map).\n"):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="One street splits all the houses into two groups, so north plus south is all the houses, and so is east plus west.")
 def cross_streets(rng, harder):
     """The original: three sides are given, find the fourth."""
     while True:
@@ -168,7 +169,8 @@ def cross_streets(rng, harder):
                     check=value_check(choices, v.count(ask)))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="North plus south is the whole village, and so is east plus west; you only need one of the two.")
 def whole_village(rng, harder):
     """How many houses in the whole village? One number is extra."""
     v = Village(*_quadrants(rng, harder), rng)
@@ -192,7 +194,8 @@ def whole_village(rng, harder):
                     check=value_check(choices, len(v.houses)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Each question splits the same children into two groups, so both splits add up to the whole class.")
 def class_groups(rng, harder):
     """No map: the same children split by two different questions."""
     lo, hi = (12, 30) if harder else (8, 15)
@@ -224,7 +227,8 @@ def class_groups(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, check=value_check(choices, value))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Find all the houses first with one street; then the other street splits them into two equal halves.")
 def same_both_sides(rng, harder):
     """Twist: east and west have equally many houses."""
     while True:
@@ -248,7 +252,8 @@ def same_both_sides(rng, harder):
                     check=value_check(choices, v.count(ew)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find each group of houses on one side of a street, then the corner is what two groups have in common.")
 def one_corner(rng, harder):
     """Reverse/combine: find the houses in one corner (south of A and west of B)."""
     while True:
@@ -275,7 +280,8 @@ def one_corner(rng, harder):
                     check=value_check(choices, v.corner("south", "west")))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Each street splits all the houses in two: the houses between two streets are all of them minus the outer groups.")
 def three_streets(rng, harder):
     """Twist: two streets go north-south; how many houses are between them?"""
     hi = 7 if harder else 4

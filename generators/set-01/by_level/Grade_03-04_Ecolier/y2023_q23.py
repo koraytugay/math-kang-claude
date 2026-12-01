@@ -27,7 +27,7 @@ META = {
     "topics": ["arithmetic", "logic", "patterns"],
     "keywords": ["sums in a ring", "guess and check", "neighbour sums"],
     "sticker": ("💍", "Ring master"),   # earned when this skill is solid (website)
-    "version": 1,
+    "version": 2,
 }
 
 GREY = colors.Color(0.8, 0.8, 0.8)
@@ -105,7 +105,8 @@ def _mistakes(sums, ask, ans):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Guess the number in one circle, go around the ring using the sums, and check that it closes up.")
 def odd_ring(rng, harder):
     """The original: numbers 1..n in an odd ring, find the '?'."""
     n = 7 if harder else 5
@@ -128,7 +129,8 @@ def odd_ring(rng, harder):
                     solution=sol, check=value_check(choices, value[0] if len(set(value)) == 1 else -1))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Start with the number you know and use each sum to find the next number, one circle at a time.")
 def in_a_row(rng, harder):
     """Warm into it: numbers in a row, the first one is given."""
     n = 6 if harder else 4
@@ -156,7 +158,8 @@ def _chain(first, sums):
     return out
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Every circle is in two sums, so the sums added together count every circle twice.")
 def all_together(rng, harder):
     """What do all the circles add up to? Every circle is in two sums."""
     n = rng.choice([6, 7, 8]) if harder else rng.choice([4, 5, 6])
@@ -175,7 +178,8 @@ def all_together(rng, harder):
                     solution=sol, check=value_check(choices, sum(nums)))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Use each number only once: find the numbers around the ring first, then the hidden sum follows.")
 def hidden_sum(rng, harder):
     """Numbers 1..n each once; one sum is hidden. Which number is it?"""
     n = 7 if harder else 5
@@ -199,7 +203,8 @@ def hidden_sum(rng, harder):
                     solution=sol, check=value_check(choices, value.pop() if len(value) == 1 else -1))
 
 
-@variant(difficulty=3, rungs=("easier", "aligned"))
+@variant(difficulty=3, rungs=("easier", "aligned"),
+         key_idea="In an even ring going around does not decide the numbers; use the rule that each number is used once.")
 def even_ring(rng, harder):
     """Twist: an even ring - going around does not decide; the rule 'each number once' does."""
     n = 6 if harder else 4

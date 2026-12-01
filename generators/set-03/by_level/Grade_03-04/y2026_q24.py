@@ -28,7 +28,7 @@ META = {
     "keywords": ["sure to get", "worst luck", "drawing balls"],
     "sticker": ("🎩", "Sure-draw wizard"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 PEOPLE = ["Rachel", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Maya"]
@@ -92,7 +92,8 @@ def _list(counts):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="To be sure, imagine the worst luck: all the balls of the other colour come out first, then one more.")
 def pictured_two(rng, harder):
     """Easiest: two colours, all balls drawn. How many must she draw to be sure of one blue ball?"""
     name = rng.choice(PEOPLE)
@@ -113,7 +114,8 @@ def pictured_two(rng, harder):
                     check=value_check(choices, draws_needed(counts, want)))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Imagine the worst luck: all the balls of the other colours come out first, then one more.")
 def pictured_three(rng, harder):
     """Three colours, all balls drawn: how many to be sure of one of a colour?"""
     name = rng.choice(PEOPLE)
@@ -134,7 +136,8 @@ def pictured_three(rng, harder):
                     check=value_check(choices, draws_needed(counts, want)))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="The draws needed minus 1 is the number of balls that are not that colour.")
 def first_ball_sure(rng, harder):
     """Easy reverse: the box has only one colour of balls apart from the asked one; how many other balls?"""
     name = rng.choice(PEOPLE)
@@ -161,7 +164,8 @@ def _consistent(counts, colour, needed):
     return draws_needed(counts, colour) == needed
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="Each clue tells you, with worst luck, how many balls are not that colour: draws minus 1.")
 def two_clues(rng, harder):
     """Two clues and the number of blue balls: how many balls are in the box?"""
     name = rng.choice(PEOPLE)
@@ -193,7 +197,8 @@ def two_clues(rng, harder):
                     check=lambda i: fits == {int(choices[i])})
 
 
-@variant(difficulty=2, rungs=("easier", "easier"))
+@variant(difficulty=2, rungs=("easier", "easier"),
+         key_idea="To be sure of every colour, imagine the two biggest groups coming out first, then one more.")
 def all_colours(rng, harder):
     """Twist: how many to be sure of getting every colour? (the two biggest groups come out first)"""
     name = rng.choice(PEOPLE)
@@ -216,7 +221,8 @@ def all_colours(rng, harder):
                     check=value_check(choices, draws_all_colours(counts)))
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Each clue gives how many balls are not that colour (draws minus 1); compare the clues to find each colour.")
 def three_clues(rng, harder):
     """The original: three clues, how many balls of one colour?"""
     name = rng.choice(PEOPLE)
@@ -248,7 +254,8 @@ def three_clues(rng, harder):
                     check=lambda i: fits == {int(choices[i])})
 
 
-@variant(difficulty=3, rungs=("aligned", "harder"))
+@variant(difficulty=3, rungs=("aligned", "harder"),
+         key_idea="Each clue gives how many balls are not that colour; add the clues up and see how often each ball is counted.")
 def three_clues_total(rng, harder):
     """The contest clues, asking for all the balls (the middle step of the contest question)."""
     name = rng.choice(PEOPLE)

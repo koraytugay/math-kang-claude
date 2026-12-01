@@ -27,7 +27,7 @@ META = {
     "keywords": ["hidden towers", "view from the front", "taller ones"],
     "sticker": ("🔭", "Tower spotter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 1,
+    "version": 2,
 }
 
 PEOPLE = ["Selina", "Mia", "Lena", "Tom", "Ben", "Omar", "Nora", "Leo"]
@@ -214,7 +214,8 @@ def _count_mistakes(g, d, seen):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Look along one line of towers at a time from your end: a tower is seen only if it is taller than every tower in front of it.")
 def front_count(rng, harder):
     """The original: how many towers can she see from the front?"""
     n = 5 if harder else 4
@@ -228,7 +229,8 @@ def front_count(rng, harder):
                     check=value_check(choices, len(seen_levels(g, "up")[0])))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Stand where the arrow is and look along each line from that end: remember the tallest tower so far.")
 def other_side(rng, harder):
     """The arrows come from another side: lines are rows, or the view is from the back."""
     n = 5 if harder else 4
@@ -243,7 +245,8 @@ def other_side(rng, harder):
                     check=value_check(choices, len(seen_levels(g, d)[0])))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Look along each line from your end: a tower that is not taller than all the ones in front of it is hidden.")
 def hidden_count(rng, harder):
     """Reverse: how many towers are hidden (she cannot see)?"""
     n = 5 if harder else 4
@@ -265,7 +268,8 @@ def hidden_count(rng, harder):
                     check=value_check(choices, len(all_n - seen_levels(g, d)[0])))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Look along each line: you see the cubes of a tower only where it sticks up above all the towers in front of it.")
 def cube_faces(rng, harder):
     """Twist: not the towers but the cubes (square faces) she can see."""
     n = 5 if harder else 4
@@ -288,7 +292,8 @@ def cube_faces(rng, harder):
                     check=value_check(choices, seen_levels(g, d)[1]))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Check each line from the front and from the back separately, then count every tower seen at least once.")
 def front_or_back(rng, harder):
     """Twist: one friend looks from the front, another from the back: towers seen by at least one."""
     n = 5 if harder else 4

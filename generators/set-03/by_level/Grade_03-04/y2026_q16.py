@@ -26,7 +26,7 @@ META = {
     "keywords": ["folded strip", "matching squares", "colour groups"],
     "sticker": ("🎀", "Ribbon folder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 PEOPLE = ["Maya", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Ivy"]  # all "she" in the texts
@@ -165,7 +165,8 @@ def _colour_mistakes(n, cuts):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Squares that land on each other must have the same colour: write down the pairs of every fold, join the pairs that share a square, and count the groups.")
 def original(rng, harder):
     """The original: fold, cut off two squares, fold again: the most colours?"""
     n = rng.choice([10, 12] if harder else [8, 10])
@@ -181,7 +182,8 @@ def original(rng, harder):
                     check=value_check(choices, check_colours(n, cuts)))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="When the strip is folded, each square lands on exactly one other square, and those two must have the same colour.")
 def one_fold(rng, harder):
     """Easiest: only one fold. Which squares match, and how many colours at most?"""
     n = rng.choice([10, 12] if harder else [6, 8])
@@ -199,7 +201,8 @@ def one_fold(rng, harder):
                     check=value_check(choices, check_colours(n, [])))
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Fold the strip in your head: the squares at equal distances from the fold land on each other.")
 def which_square(rng, harder):
     """Easiest: after one fold, which square lands on square k (so has its colour)?"""
     n = rng.choice([10, 12] if harder else [6, 8])
@@ -219,7 +222,8 @@ def which_square(rng, harder):
                     check=lambda i: tuple(sorted((k - 1, int(choices[i]) - 1))) in {tuple(sorted(p)) for p in pairs})
 
 
-@variant(difficulty=1)
+@variant(difficulty=1,
+         key_idea="Write down the pairs of every fold, then join the pairs that share a square: each group must have one colour.")
 def short_strip(rng, harder):
     """The original idea with a short strip, so every pair is easy to follow."""
     n, k = rng.choice([(6, 2), (6, 4), (8, 4)] if harder else [(4, 2), (6, 2), (6, 4)])
@@ -234,7 +238,8 @@ def short_strip(rng, harder):
                     check=value_check(choices, check_colours(n, cuts)))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Write down the pairs of every fold, join the pairs that share a square, and count the groups that are left.")
 def bigger_cut(rng, harder):
     """She cuts off more squares: fewer links, more colours possible."""
     n, k = rng.choice([(12, 4), (12, 6), (12, 8), (16, 8)] if harder else [(8, 4), (8, 6), (12, 6)])
@@ -248,7 +253,8 @@ def bigger_cut(rng, harder):
                     check=value_check(choices, check_colours(n, [k])))
 
 
-@variant(difficulty=2)
+@variant(difficulty=2,
+         key_idea="Follow square 1 through every fold: each square that lands on it, or on one of its partners, has the same colour.")
 def same_as_first(rng, harder):
     """How many squares must have the colour of square 1 (itself included)?"""
     n, k = rng.choice([(12, 4), (12, 8), (16, 8), (16, 12)] if harder else [(8, 4), (8, 6), (12, 6), (12, 4)])
@@ -268,7 +274,8 @@ def same_as_first(rng, harder):
                     check=value_check(choices, check_with_first(n, [k])))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Every fold makes new pairs: write them all down, join the pairs that share a square, and count the groups.")
 def two_cuts(rng, harder):
     """Cut, fold, cut again, fold again: every fold adds links."""
     while True:
@@ -290,7 +297,8 @@ def two_cuts(rng, harder):
                     check=value_check(choices, check_colours(n, cuts)))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Try each number of cut squares: write down the pairs of the folds, join them, and count the groups.")
 def how_many_cut(rng, harder):
     """Reverse: the most colours is given; how many squares were cut off?"""
     n = rng.choice([12, 14, 16] if harder else [10, 12])

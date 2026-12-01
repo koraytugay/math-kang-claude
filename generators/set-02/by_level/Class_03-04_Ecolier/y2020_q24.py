@@ -35,7 +35,7 @@ META = {
     "keywords": ["biggest result", "letter calculations", "place value"],
     "sticker": ("🔝", "Top digit"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 MINUS = "−"
@@ -222,7 +222,8 @@ def result_question(rng, terms, w, biggest, diff):
                     difficulty=diff, check=check)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Work out how much each letter counts in every place it stands: the biggest digits go to the letters that add the most.")
 def largest_result(rng, harder):
     """The contest question: a number taken away and two added, repeated letters; the largest result.
     Harder: a letter that is in an added AND a taken-away number (its two places cancel a little)."""
@@ -230,21 +231,24 @@ def largest_result(rng, harder):
     return result_question(rng, terms, w, True, 1)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="When everything is added, the biggest digits go to the biggest places and to the letters used twice.")
 def only_adding(rng, harder):
     """Everything is added: the biggest digits go to the biggest places, and to the letters used twice."""
     terms, w = make_terms(rng, [1, 1, 1], [3, 3, 3] if harder else [3, 3, 2], 5)
     return result_question(rng, terms, w, True, 1)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Work out how much each letter counts: for the smallest result, the small digits go where they add the most.")
 def smallest_result(rng, harder):
     """Turned round: the smallest result (two numbers added, one taken away, so it stays above zero)."""
     terms, w = make_terms(rng, [1, 1, -1], [3, 3, 2], 6, biggest=False, mixed=harder, positive=True)
     return result_question(rng, terms, w, False, 2)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Work out how much each letter counts in every place it stands, then give out the digits from biggest to smallest.")
 def which_digit(rng, harder):
     """Which digit does a letter stand for when the result is as large as possible?"""
     if harder:
@@ -279,7 +283,8 @@ def which_digit(rng, harder):
                     difficulty=2, check=check)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Add up what each letter counts in every number, minus where the number is taken away, then give out the digits.")
 def more_letters(rng, harder):
     """More letters and more numbers: four numbers, two of them taken away (and mixed letters when harder)."""
     terms, w = make_terms(rng, [1, -1, 1, -1], [3, 3, 3, 2], 7, mixed=harder)

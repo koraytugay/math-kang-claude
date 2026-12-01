@@ -27,7 +27,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["one guess is right", "compare patterns", "cells in common"],
     "sticker": ("🔮", "Mind reader"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 GREY = colors.Color(0.55, 0.55, 0.55)
@@ -79,7 +79,8 @@ def _make(rng, n, k, tries=2000):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("easier", "aligned"))
+@variant(difficulty=1, rungs=("easier", "aligned"),
+         key_idea="Test every option against all the guesses: the right one has all but one in common with each wrong guess.")
 def which_pattern(rng, harder):
     """The original: which pattern did she paint?"""
     n, k = (4, 5) if harder else (3, 3)
@@ -98,7 +99,8 @@ def which_pattern(rng, harder):
                     check=lambda i: fits(opts, i, k))
 
 
-@variant(difficulty=2, rungs=("easier", "aligned"))
+@variant(difficulty=2, rungs=("easier", "aligned"),
+         key_idea="Test each code against all the guesses: the right code has all but one digit in common with each other guess.")
 def lock_code(rng, harder):
     """Same logic with a number lock: one guess is right, the others have all but one digit right."""
     k = 5 if harder else 4
@@ -129,7 +131,8 @@ def lock_code(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, check=check)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Compare the guess with the answer place by place and count the places that match.")
 def how_many_right(rng, harder):
     """Warm into it: how many cells did this guess get right?"""
     n, k = (4, 6) if harder else (3, 4)
@@ -149,7 +152,8 @@ def how_many_right(rng, harder):
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, value))
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Test every option against every guess: it must have exactly the right number in common with each one.")
 def not_a_guess(rng, harder):
     """Reverse: nobody was right. Each guess has exactly k-1 right - which pattern fits all the clues?"""
     n, k = (4, 4) if harder else (3, 3)

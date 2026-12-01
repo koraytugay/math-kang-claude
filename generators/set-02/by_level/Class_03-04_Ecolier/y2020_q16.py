@@ -27,7 +27,7 @@ META = {
     "keywords": ["stick squares", "four equal sides", "sticks that fit"],
     "sticker": ("🥢", "Stick squarer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Farid", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -165,14 +165,16 @@ def which_square(rng, a, b, diff, trap=True, smax=7, lmax=6):
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Use two checks: the total must split into 4 equal sides, and the sticks must really fit into those sides.")
 def contest_sticks(rng, harder):
     """The contest question: 1 and 3 cm sticks (or 1 and 2, 2 and 3; 2 and 5 cm when harder), which set makes a square?"""
     a, b = rng.choice([(1, 3), (1, 3), (2, 3), (1, 2)]) if not harder else (2, 5)
     return which_square(rng, a, b, 1, smax=10 if harder else 7, lmax=9 if harder else 6)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Add up all the sticks first: the total must split into 4 equal sides.")
 def total_is_enough(rng, harder):
     """Easier: only one option has a total that splits into 4 equal sides - checking the total is enough."""
     a, b = (1, 3) if not harder else (1, 2)
@@ -198,14 +200,16 @@ def _only_total(rng, a, b):
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Use two checks: the total must split into 4 equal sides, and no stick may be longer than a side.")
 def other_sticks(rng, harder):
     """Other stick lengths and more sticks (1 and 4, 1 and 5; 2 and 7, 3 and 5 when harder): the same two checks."""
     a, b = rng.choice([(2, 7), (3, 5)]) if harder else rng.choice([(1, 4), (1, 5)])
     return which_square(rng, a, b, 2, smax=12 if harder else 10, lmax=10 if harder else 8)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Check every set twice: does the total split into 4 equal sides, and do the sticks really fill each side exactly?")
 def cannot_make(rng, harder):
     """Turned round: four of the sets make a square - which one does <b>not</b>?"""
     a, b = rng.choice([(1, 3), (2, 3)]) if harder else (1, 3)
@@ -226,7 +230,8 @@ def cannot_make(rng, harder):
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is None)
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find the next total that splits into 4 equal sides, then check that the sticks really fit into those sides.")
 def how_many_more(rng, harder):
     """Both checks backwards: how many more short sticks make a square with ALL the sticks?"""
     a, b = (1, 3) if not harder else rng.choice([(1, 4), (2, 3), (2, 5)])

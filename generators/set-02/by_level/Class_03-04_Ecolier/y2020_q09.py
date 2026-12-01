@@ -35,7 +35,7 @@ META = {
     "keywords": ["touching regions", "three colours", "forced colours"],
     "sticker": ("🧅", "Onion peeler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Cindy", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -219,7 +219,8 @@ def red_mistakes(n, red):
 
 
 # ------------------------------------------------------------------ questions
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Start at the coloured region and go round region by region: a region touching two different colours has only one colour left.")
 def how_many_red(rng, harder):
     """The contest question: outer ring red, how many red regions? (harder: how many are NOT red)"""
     k = rng.choice([6, 7, 8, 9] if harder else [4, 5, 6, 7, 8])
@@ -250,7 +251,8 @@ def how_many_red(rng, harder):
                     check=forced_check(choices, shapes, RED, spot0))
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Start at the region whose colour you know and go out region by region: a region touching two colours has only one left.")
 def from_the_middle(rng, harder):
     """Start somewhere else: the small oval in the middle is red - how many regions are red?"""
     k = rng.choice([7, 8, 9] if harder else [4, 5, 6, 7])
@@ -278,7 +280,8 @@ def from_the_middle(rng, harder):
                     solution=sol, difficulty=1, check=forced_check(choices, shapes, RED, [(mid, RED)]))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="With only two colours, the rings must take turns: each ring has the other colour than its neighbours.")
 def two_colours_target(rng, harder):
     """Easier: a target of circles, only red and blue - each ring touches only its two neighbours."""
     n = rng.choice([8, 9, 10] if harder else [4, 5, 6, 7])
@@ -297,7 +300,8 @@ def two_colours_target(rng, harder):
                     difficulty=1, check=forced_check(choices, shapes, RED, [(spot0, RED)], k=2))
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Start at the red ring and colour region by region: a region touching two colours has only one left.")
 def which_is_red(rng, harder):
     """Five regions have letters: which one must be red like the outer ring? (harder: 9 ovals, and the red
     one is the oval in the middle)"""
@@ -387,7 +391,8 @@ def wheel_pic(n, labels):
     return f.drawing()
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="The middle touches every piece, so the pieces around it share the other two colours, taking turns.")
 def wheel(rng, harder):
     """A different picture: a wheel inside a ring. The pieces take turns, and the middle touches every piece."""
     n = rng.choice([10, 12] if harder else [4, 6, 8])
@@ -417,7 +422,8 @@ def wheel(rng, harder):
                     difficulty=2, check=forced_check(choices, None, ask, fixed, n=n + 2, where=where))
 
 
-@variant(difficulty=3)
+@variant(difficulty=3,
+         key_idea="Find how the colours repeat in the small picture, then follow the same pattern in the bigger one.")
 def bigger_pattern(rng, harder):
     """Twist: a picture of a small pattern, then the question about the same pattern with many more ovals."""
     small = 4

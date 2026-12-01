@@ -61,6 +61,14 @@ Answer with this short list, in plain words:
    - `harder=True` → bigger numbers / more steps within the same variant.
    - Compute the answer from the parameters; never hard-code it.
    - Wrong options = plausible mistakes (forgot to double, used the wrong piece, ...), via `numeric_choices(correct, mistakes, rng, unit=...)`.
+   - **Mistake labels (required):** every wrong option gets a label: `(value, "what you did")` pairs in
+     `numeric_choices` / `text_choices`, or `Choices(labels, {i: "what you did"})` for picture options. A short
+     verb phrase in base form, to the child, that fits "Did you ...?" and "B is what you get if you ...". Work
+     out how that number really comes out of the question's numbers; never a filler number (list at least 4 real
+     mistakes, so `numeric_choices` needs no fillers).
+   - **Key idea (required):** `@variant(difficulty=..., key_idea="...")` - one sentence to the child: the method
+     to remember for this variant, never the calculation or the answer. The practice site shows it (with the
+     mistake label) after a second wrong pick, instead of the answer.
    - Draw figures with `kangaroo.Fig` (vector, Times font, `max_px` ~90–120). Figures must be unambiguous and roughly to scale.
    - Solutions: 1–3 short sentences a parent can explain from.
    - **Answer check (required):** set `Question.check` — a function `i -> bool` saying whether option

@@ -201,7 +201,8 @@ def _forced_hint(eqs):
 def digit_choices(ans, mistakes, rng):
     """5 options that are all digits 0-9: the answer, the mistakes ((digit, "what you did")) first, then other digits."""
     why = {}
-    for m, t in mistakes:
+    for m in mistakes:
+        m, t = m if isinstance(m, tuple) else (m, None)
         if 0 <= m <= 9 and m != ans:
             why.setdefault(m, t)
     wrong = list(why)
@@ -209,7 +210,7 @@ def digit_choices(ans, mistakes, rng):
     rng.shuffle(wrong)
     rng.shuffle(rest)
     opts = sorted((wrong + rest)[:4] + [ans])
-    return Choices([str(o) for o in opts], {i: why[o] for i, o in enumerate(opts) if o in why}), opts.index(ans)
+    return Choices([str(o) for o in opts], {i: why[o] for i, o in enumerate(opts) if why.get(o)}), opts.index(ans)
 
 
 def stop_early(eqs, syms, f):

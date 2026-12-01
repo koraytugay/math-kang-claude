@@ -31,7 +31,7 @@ META = {
     "keywords": ["cutting keys", "different pieces", "splitting shapes"],
     "sticker": ("🔑", "Key cutter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 2,
+    "version": 3,
 }
 
 NUM = {2: "two", 3: "three", 4: "four"}
@@ -211,19 +211,22 @@ def impossible_question(rng, n, k, parts, diff):
                     solution=sol, difficulty=diff, check=check)
 
 
-@variant(difficulty=1, rungs=("aligned", "harder"))
+@variant(difficulty=1, rungs=("aligned", "harder"),
+         key_idea="Cut where there is only one way, like a square that sticks out, then check that no two pieces are the same, even turned or flipped.")
 def impossible_key(rng, harder):
     """The contest question: five keys of 15 squares, which one can never be cut into 3 different figures of 5?"""
     return impossible_question(rng, 20 if harder else 15, 5, 4 if harder else 3, 1)
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Start at the end where there is only one way to cut, then check that the two pieces are different, even turned or flipped.")
 def two_pieces(rng, harder):
     """Only two pieces: keys of 10 squares cut into two different figures of five (six squares each when harder)."""
     return impossible_question(rng, 12 if harder else 10, 6 if harder else 5, 2, 1)
 
 
-@variant(difficulty=2, rungs=("aligned", "harder"))
+@variant(difficulty=2, rungs=("aligned", "harder"),
+         key_idea="Start where there is only one way to cut, and see what shape that piece must have.")
 def which_figure(rng, harder):
     """Turned round: the key is cut into different figures - which of these figures is one of them?"""
     n, k, parts = (20, 5, 4) if harder else (15, 5, 3)
@@ -263,7 +266,8 @@ def which_figure(rng, harder):
                     answer=ai, solution=sol, difficulty=2, check=check)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Start where the cut is forced and try every way from there, keeping only cuts where all pieces are different.")
 def how_many_cuts(rng, harder):
     """In how many ways can the key be cut into different figures?"""
     n, k, parts = (20, 5, 4) if harder else (15, 5, 3)

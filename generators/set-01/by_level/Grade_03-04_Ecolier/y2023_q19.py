@@ -21,7 +21,7 @@ META = {
     "topics": ["logic", "counting"],
     "keywords": ["counting orders", "list them all", "not first rules"],
     "sticker": ("📋", "List maker"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 BOYS = ["Hermann", "Felix", "Clemens", "Tom", "Max", "Leo", "Ben", "Paul"]
@@ -127,7 +127,8 @@ def _fmt(order):
 
 
 # ------------------------------------------------------------------ variants
-@variant(difficulty=1, rungs=("aligned", "aligned"))
+@variant(difficulty=1, rungs=("aligned", "aligned"),
+         key_idea="Write the orders down in a system, first place, then second place, and cross out every one that breaks a rule.")
 def not_rules(rng, harder):
     """The original: each child has a place they are not in; how many orders?"""
     n = 4 if harder else 3
@@ -155,7 +156,8 @@ def not_rules(rng, harder):
                     check=value_check(choices, count_orders(names, rules)))
 
 
-@variant(difficulty=1, rungs=("easier", "easier"))
+@variant(difficulty=1, rungs=("easier", "easier"),
+         key_idea="Check each order against every rule, one rule at a time: one rule broken is enough to drop it.")
 def which_order(rng, harder):
     """Which of these orders keeps all the rules?"""
     n = 4 if harder else 3
@@ -185,7 +187,8 @@ def which_order(rng, harder):
                     check=lambda i: all(keeps(tuple(choices[i].split(", ")), r) for r in rules))
 
 
-@variant(difficulty=2, rungs=("harder", "harder"))
+@variant(difficulty=2, rungs=("harder", "harder"),
+         key_idea="Write the orders down in a system and cross out every one that breaks a rule, so you do not miss any.")
 def four_children(rng, harder):
     """Four (or five) children with mixed rules: how many orders?"""
     n = 5 if harder else 4
@@ -216,7 +219,8 @@ def four_children(rng, harder):
                     check=value_check(choices, count_orders(names, rules)))
 
 
-@variant(difficulty=2, rungs=("aligned", "aligned"))
+@variant(difficulty=2, rungs=("aligned", "aligned"),
+         key_idea="Write the orders down in a system and cross out the ones that break a rule, then look at the place you are asked about.")
 def who_is(rng, harder):
     """The rules allow only one order: who is in a given place?"""
     n = 4 if harder else 3
@@ -246,7 +250,8 @@ def who_is(rng, harder):
     return Question(text=text, choices=choices, answer=ai, solution=sol, check=check)
 
 
-@variant(difficulty=3, rungs=("harder", "harder"))
+@variant(difficulty=3, rungs=("harder", "harder"),
+         key_idea="Write down all the orders the rules allow, then test each extra rule to see how many orders it leaves.")
 def one_more_rule(rng, harder):
     """Reverse: which extra rule leaves exactly one order?"""
     n = 4 if harder else 3
