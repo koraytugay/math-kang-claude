@@ -45,13 +45,15 @@ def default_rungs(key: str) -> tuple:
     return ("aligned", "harder", "harder", "harder")
 
 
-def variant(difficulty: int, rungs: tuple | None = None):
+def variant(difficulty: int, rungs: tuple | None = None, key_idea: str = ""):
     """`rungs=(normal, harder)` rates this one variant against the original contest question (words from
     RUNG_NAMES), for the numbers you get with harder=False and with harder=True. Without it the variant takes
     the rung of its step from META["rungs"]. Use it when variants of one step differ (one is the contest
-    question itself, the next is much easier) or when harder=True lands on the contest's own size."""
+    question itself, the next is much easier) or when harder=True lands on the contest's own size.
+    `key_idea`: the method this variant teaches, one sentence to the child (see Question.key_idea)."""
     def deco(fn: Callable):
         fn._variant_difficulty = difficulty
+        fn._key_idea = key_idea
         if rungs is not None:
             if len(rungs) != 2 or any(r not in RUNG_NAMES for r in rungs):
                 raise ValueError(f"@variant rungs must be (normal, harder) of {RUNG_NAMES}, got {rungs!r}")
@@ -146,6 +148,7 @@ class Generator:
         else:
             q.source = src
         q.variant = fn.__name__
+        q.key_idea = q.key_idea or fn._key_idea
         if getattr(q.choices, "mistakes", None):           # labelled wrong options (kangaroo.choices)
             q.meta.setdefault("mistakes", dict(q.choices.mistakes))
         q.validate()

@@ -383,11 +383,15 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     }
     const fb = $("feedback-text");
     fb.className = `kt-alert ${right ? "kt-alert--success" : "kt-alert--danger"}`;
-    const title = cheer(q, correct, right);
-    // Right: just the cheer (the solution was never read). Wrong: no answer and no solution (it would be
-    // memorised), only what the picked option stands for; the same skill comes back later.
-    const why = !right && q.mistakes?.[picked] ? `<div>${"ABCDE"[picked]} is what you get if you ${q.mistakes[picked]}.</div>` : "";
-    fb.innerHTML = `<div class="mk-cheer">${title}</div>${why}${saveNote}`;
+    // Right: just the cheer (the solution was never read). Wrong twice: no answer and no solution (it would be
+    // memorised): what the picked option stands for, the variant's key idea (the method), and that it comes
+    // back. A line the question has no text for is left out, never replaced by a vague one.
+    if (right) fb.innerHTML = `<div class="mk-cheer">${cheer(q, correct, right)}</div>${saveNote}`;
+    else fb.innerHTML = [
+        q.mistakes?.[picked] && `${"ABCDE"[picked]} is what you get if you ${q.mistakes[picked]}.`,
+        q.key_idea && `Key idea: ${q.key_idea}`,
+        "We'll look at this one together. This kind of question will come back soon.",
+    ].filter(Boolean).map((t, k) => `<div${k ? ' class="kt-mt-2"' : ""}>${t}</div>`).join("") + saveNote;
     $("next").textContent = "Next question";
     $("teach-btn").hidden = correct || !q.teach;
     // A soft break hint every BREAK_EVERY questions or BREAK_MINUTES minutes; they can just go on.
@@ -455,9 +459,7 @@ async function adaptLater(q, correct, seconds) {
 // Encouraging words, never numbers or points (parent, 2026-11-14): streaks of right answers, a hard part,
 // a comeback after misses, a skill that was tricky before. Warm-ups only get a plain "Right!".
 const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
-function cheer(q, correct, right) {
-    if (!right) return pick(["Not this time - a learning opportunity!", "Not this one - you'll meet it again and get it!",
-        "Mistakes help you learn!"]);
+function cheer(q, correct, right) {   // only after a right answer
     if (!correct) return pick(["Right, on the second try - good comeback!", "Right, on the second try! You didn't give up."]);
     if (q.isWarmup) return "Right!";
     const real = results.filter((r) => !r.q.isWarmup);

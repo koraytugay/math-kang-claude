@@ -20,6 +20,9 @@ class Question:
     source: str = ""               # filled in by the registry, e.g. "2002 Q6"
     variant: str = ""              # filled in by the registry, name of the variant used
     meta: dict = field(default_factory=dict)
+    # The method to remember, one sentence to the child, never the calculation or the answer. Shown on the
+    # practice site after a second wrong pick. Usually set per variant: @variant(..., key_idea="...").
+    key_idea: str = ""
     # Independent re-check, separate from how the answer was built: check(i) says whether
     # option i is correct (re-solve from the shown data: brute force, simulation, a solver).
     # validate() demands that exactly one option passes, and that it is `answer`.
