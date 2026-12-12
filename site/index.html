@@ -17,6 +17,9 @@
         /* one pill row per set, close together (each row is its own .kt-nav, which has its own padding and margin) */
         #pills .kt-nav { margin: 0 0 var(--kt-space-1); padding: 0; }
         #pills .kt-nav:last-child { margin-bottom: var(--kt-space-3); }
+        /* grade section heading: the name, then a line to the right edge */
+        .mk-grade { display: flex; align-items: center; gap: var(--kt-space-2); font-size: 1rem; margin: var(--kt-space-3) 0 var(--kt-space-2); }
+        .mk-grade::after { content: ""; flex: 1; border-top: 1px solid currentColor; opacity: .25; }
     </style>
 </head>
 <body>
