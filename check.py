@@ -231,6 +231,10 @@ def main():
     for key in pool:                       # validates META["rungs"] (raises on a wrong word)
         if key in gens:
             c = gens[key].rung_variants()
+            if "05-06" in key and c["harder"]:    # the kids are in grade 4: Grade 5-6 skills top out at aligned
+                print(f"GRADE 5-6 HARDER: {key} has {c['harder']} variant(s) on the harder rung; rate every step "
+                      "easier or aligned (META[\"rungs\"], python check.py --rungs)")
+                bad += 1
             if c["aligned"] < 2:
                 print(f"note: {key} has {c['aligned']} aligned variant(s); practice runs out of fresh aligned questions "
                       "(python check.py --rungs)")

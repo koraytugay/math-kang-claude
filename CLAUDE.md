@@ -55,6 +55,10 @@ Answer with this short list, in plain words:
    When the variants of one step differ (one is the contest question itself, the next is much easier), or when
    `harder=True` lands on the contest's own size, rate the variant itself:
    `@variant(difficulty=3, rungs=("aligned", "harder"))` = (rung with normal numbers, rung with harder=True).
+   **Grade 5-6 originals** (paths with `05-06`): the kids are in grade 4, so **no harder rung at all** - every
+   step, `harder=True` included, is `"easier"` or `"aligned"` (parent, 2026-12-12). Give them more easier steps
+   that lead up to the contest question; the difficulty-3 twist and `harder=True` must stay at the original's
+   level. `check.py` fails a Grade 5-6 generator with any harder variant.
    Part C originals (Q17-24) are hard: their "close to the original" variant is already *easier* - do not call
    it aligned; add the genuinely aligned variants (the original wording, a different figure or numbers).
    - Be creative: different stories/contexts, asking for a different unknown, a counter-intuitive twist (e.g. "the perimeter doesn't change"). Keep the same underlying skill and grade 3–4 language.

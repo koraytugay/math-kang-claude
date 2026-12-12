@@ -55,6 +55,9 @@ because the practice website uses them:
   original (Q17-24) is hard: its close-to-original variant is *easier*; write at least **2 aligned variants** (the
   practice site starts every skill at aligned). Rate single variants with `@variant(difficulty=N, rungs=(normal, harder))` when they differ from their step.
   Check with `python check.py --rungs`.
+- **Grade 5-6 exams** (paths with `05-06`): nothing harder than the original. All four steps (and every
+  per-variant `rungs=`) are `"easier"` or `"aligned"`; lean towards easier steps leading up to the contest level.
+  `check.py` fails the generator otherwise.
 - `META["version"] = 1`.
 
 ## 5. Verify (all must pass before committing)
