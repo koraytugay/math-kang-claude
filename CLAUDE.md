@@ -88,7 +88,8 @@ Answer with this short list, in plain words:
    - Don't add a `teach()` page or `@warmup` questions to new generators: the kids don't use them (parent,
      2026-11-16). Older generators still have some; leave them unless asked.
 4. If several generators need the same machinery (e.g. balance scales, cube nets), put it in `kangaroo/` rather than copying it.
-5. Verify: `python check.py` (stress test must be `ok`; it fails a variant with no answer check), then `python check.py --preview y<YEAR>_q<NN>` (or `python check.py --preview-all`) and **look at the rendered pages** — check every figure, the wording, and that exactly one option is correct.
+5. Verify: `python check.py` (stress test must be `ok`; it fails a variant with no answer check; full rounds for
+   new/changed generators, or all after a `kangaroo/` change, quick rounds for the rest; `--all` = full for every one), then `python check.py --preview y<YEAR>_q<NN>` (or `python check.py --preview-all`) and **look at the rendered pages** — check every figure, the wording, and that exactly one option is correct.
 
 ## Conventions
 - One file per pool question, even if two questions share a skill (share code via `kangaroo/`).

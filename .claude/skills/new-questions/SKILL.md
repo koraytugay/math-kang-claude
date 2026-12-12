@@ -62,7 +62,8 @@ because the practice website uses them:
 
 ## 5. Verify (all must pass before committing)
 - `.venv/bin/python check.py` - every pool line `ok`, `Failing: 0`, no `note: same first keyword` and no
-  `note: ... aligned variant(s)` naming a new generator. It takes ~10 min: run it in the background and do the next steps meanwhile.
+  `note: ... aligned variant(s)` naming a new generator. It runs on every core and gives the full 200 rounds only to new
+  or changed generators (all of them after a `kangaroo/` or `check.py` change; `--all` forces it), 20 quick rounds to the rest.
 - `.venv/bin/python check.py --preview y<YEAR>_q<NN>` for each new generator and LOOK at every page.
 - Second sweep: generate 40 seeds x every variant x normal/harder of each new generator, assert that
   `[i for i in range(5) if q.check(i)] == [q.answer]` for all, that every wrong option a variant means as a

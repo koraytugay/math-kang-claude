@@ -73,6 +73,10 @@ on:
         description: 'International Kangaroo (IKMC) 2020, Ecolier Grade 3-4: touching regions, fence poles, meeting on stairs, secret number, crown tokens, stick squares, no two alike, cutting keys, biggest result'
         type: boolean
         default: false
+      canada_2023:
+        description: 'Canada Math Kangaroo 2023, Grade 5-6: cube net'
+        type: boolean
+        default: false
       # END contests
 
 permissions:
@@ -134,6 +138,7 @@ jobs:
           if [ "${{ inputs.austria_2024 }}" = "true" ]; then SOURCES+=("set-01/2024"); fi
           if [ "${{ inputs.austria_2025 }}" = "true" ]; then SOURCES+=("set-01/2025"); fi
           if [ "${{ inputs.ikmc_2020 }}" = "true" ]; then SOURCES+=("set-02/2020"); fi
+          if [ "${{ inputs.canada_2023 }}" = "true" ]; then SOURCES+=("set-03/2023"); fi
           # END contest-sources
 
           if [ ${#SOURCES[@]} -gt 0 ]; then

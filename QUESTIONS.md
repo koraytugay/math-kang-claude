@@ -126,3 +126,9 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | 2020 Q18 | no two alike, scoops and toppings, pairing up | Start with the biggest group: if its scoops are all different and it has as many scoops as there are kinds of topping, it uses every kind. Cross those off, then the next group | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q18.pdf) |
 | 2020 Q23 | cutting keys, different pieces, splitting shapes | Cut where there is only one way (the end of the stem, a square that sticks out), then compare the pieces: a cut only works if no two pieces are the same figure, even turned round or flipped | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q23.pdf) |
 | 2020 Q24 | biggest result, letter calculations, place value | Find how much each letter counts (its place value in every place it stands, minus if the number is taken away): the biggest digits go to the letters that add the most, the smallest to the ones that take away the most | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q24.pdf) |
+
+## Canada Math Kangaroo 2023, Grade 5-6
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2023 Q4 | cube net, folding a cube, opposite faces | Fold the net in your head: find the faces that are opposite each other, then check that each arrow still points at the same neighbour as in the net | [PDF](output/previews/set-03/by_level/Grade_05-06/y2023_q04.pdf) |

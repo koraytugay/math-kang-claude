@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Coverage report + self-test for all generators.
 
-    python check.py                    # coverage table + stress-test every generator
+    python check.py                    # coverage table + stress test (full for new/changed generators)
+    python check.py --all              # full stress test of every generator
     python check.py --preview y2002_q06  # PDF showing every variant of one generator, for review
 """
 from __future__ import annotations
@@ -28,33 +29,75 @@ from kangaroo.registry import load_generators, read_pool  # noqa: E402
 from kangaroo.render import build_pdf  # noqa: E402
 
 
-def stress(gen, runs: int) -> list[str]:
-    """Generate every variant `runs` times (normal and harder); validate() runs each answer check."""
-    errors = []
-    for v in gen.variants:
-        for harder in (False, True):
-            for i in range(runs):
-                rng = random.Random(i * 7919 + harder)
-                try:
-                    q = gen.generate(rng, harder=harder, only_variant=v.__name__)
-                    if q.check is None:
-                        raise ValueError("no answer check (set Question.check)")
-                except Exception as e:  # noqa: BLE001
-                    errors.append(f"{v.__name__} harder={harder} seed={i}: {e!r}")
-                    if len(errors) > 5:
-                        return errors
-                    break
-    for w in gen.warmups:
+QUICK_RUNS = 20     # unchanged generators: they passed the full run when they were committed
+
+_GENS = None
+
+
+def _gens():
+    global _GENS
+    if _GENS is None:
+        _GENS = load_generators()
+    return _GENS
+
+
+def _stress_task(task) -> list[str]:
+    """One piece of the stress test, run in a worker process: (key, variant or None, harder, runs).
+    A variant is generated `runs` times; variant None = the warm-ups and teach page."""
+    key, vname, harder, runs = task
+    gen = _gens()[key]
+    try:
+        if vname is None:
+            for w in gen.warmups:
+                for i in range(runs):
+                    try:
+                        q = gen.make_warmup(w, random.Random(i * 7919))
+                        if q.check is None:
+                            raise ValueError("no answer check (set Question.check)")
+                    except Exception as e:  # noqa: BLE001
+                        return [f"warm-up {w.__name__} seed={i}: {e!r}"]
+            gen.teach()
+            return []
         for i in range(runs):
+            rng = random.Random(i * 7919 + harder)
             try:
-                q = gen.make_warmup(w, random.Random(i * 7919))
+                q = gen.generate(rng, harder=harder, only_variant=vname)
                 if q.check is None:
                     raise ValueError("no answer check (set Question.check)")
             except Exception as e:  # noqa: BLE001
-                errors.append(f"warm-up {w.__name__} seed={i}: {e!r}")
-                break
-    gen.teach()
+                return [f"{vname} harder={harder} seed={i}: {e!r}"]
+        return []
+    except Exception:  # noqa: BLE001
+        return [traceback.format_exc()]
+
+
+def stress_all(gens, keys, runs_of) -> dict:
+    """Stress-test the generators `keys` on every core: {key: [errors]}. Every variant is generated
+    runs_of[key] times (normal and harder); validate() runs each answer check. Same seeds as before."""
+    from concurrent.futures import ProcessPoolExecutor
+    tasks = []
+    for key in keys:
+        g = gens[key]
+        tasks += [(key, v.__name__, h, runs_of[key]) for v in g.variants for h in (False, True)]
+        tasks.append((key, None, False, runs_of[key]))
+    errors = {key: [] for key in keys}
+    # the slow puzzle-searching variants first, so no core is left with one long task at the end
+    order = sorted(tasks, key=lambda t: -runs_of[t[0]])
+    with ProcessPoolExecutor() as pool:
+        for task, errs in zip(order, pool.map(_stress_task, order, chunksize=1)):
+            errors[task[0]] += errs
     return errors
+
+
+def changed_files() -> set[str] | None:
+    """Files that differ from the last commit (staged, unstaged or new), or None without git."""
+    import subprocess
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return {line[3:].split(" -> ")[-1].strip('"') for line in out.splitlines()}
 
 
 def preview(gen, per_variant: int = 2) -> Path:
@@ -146,7 +189,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", metavar="KEY", help="Preview one generator (e.g. y2002_q06)")
     ap.add_argument("--preview-all", action="store_true", help="Re-generate previews for all generators")
-    ap.add_argument("--runs", type=int, default=200)
+    ap.add_argument("--runs", type=int, default=200, help="rounds per variant for new or changed generators")
+    ap.add_argument("--all", action="store_true",
+                    help="full rounds for every generator (default: only new/changed ones, or all after a "
+                         "kangaroo/ change; the others get a quick %d)" % QUICK_RUNS)
     ap.add_argument("--rungs", action="store_true",
                     help="Easier / aligned / harder variants per skill (practice needs 2+ aligned ones)")
     ap.add_argument("--catalog", action="store_true",
@@ -184,17 +230,24 @@ def main():
     print(f"{'pool question':<45} {'generator':<10} {'ver':<4} {'variants':<9} self-test")
     print("-" * 85)
     bad = 0
+    changed = changed_files()
+    lib = changed is None or any(f.startswith("kangaroo/") or f == "check.py" for f in changed)
+    full = {key for key in pool if key in gens and
+            (args.all or lib or f"generators/{key}.py" in changed)}
+    runs_of = {key: (args.runs if key in full else min(QUICK_RUNS, args.runs)) for key in pool if key in gens}
+    why = ("--all" if args.all else "kangaroo/ or check.py changed" if lib else
+           f"{len(full)} new or changed generator(s)")
+    print(f"Stress test: {args.runs} rounds for {len(full)} generator(s) ({why}), "
+          f"{QUICK_RUNS} for the {len(runs_of) - len(full)} unchanged ones.")
+    errors = stress_all(gens, list(runs_of), runs_of)
     for key in pool:
         g = gens.get(key)
         if not g:
             print(f"{key:<45} {'MISSING':<10}")
             continue
-        try:
-            errs = stress(g, args.runs)
-        except Exception:  # noqa: BLE001
-            errs = [traceback.format_exc()]
+        errs = errors[key][:6]
         bad += bool(errs)
-        status = "ok" if not errs else f"FAIL ({len(errs)})"
+        status = ("ok" if not errs else f"FAIL ({len(errs)})") + ("" if key in full else " (quick)")
         print(f"{key:<45} {'yes':<10} {g.meta.get('version', 1):<4} {len(g.variants):<9} {status}")
         for e in errs:
             print("      " + e)
