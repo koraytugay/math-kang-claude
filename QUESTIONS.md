@@ -132,4 +132,5 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | Question | Keywords | What it practises | Preview |
 |---|---|---|---|
 | 2023 Q4 | cube net, folding a cube, opposite faces | Fold the net in your head: find the faces that are opposite each other, then check that each arrow still points at the same neighbour as in the net | [PDF](output/previews/set-03/by_level/Grade_05-06/y2023_q04.pdf) |
+| 2023 Q8 | spiral stairs, hidden steps, round tower | The stairs go on round the back in the same way: find how many steps one whole crossing of the front holds, then see how often the stairs go behind the tower | [PDF](output/previews/set-03/by_level/Grade_05-06/y2023_q08.pdf) |
 | 2023 Q13 | mirror clock, digital clock, mirror image | Undo the mirror first: turn the order of the digits around and flip each digit (2 and 5 swap), work with the real time, then mirror the answer again | [PDF](output/previews/set-03/by_level/Grade_05-06/y2023_q13.pdf) |
