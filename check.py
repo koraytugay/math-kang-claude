@@ -89,15 +89,16 @@ def stress_all(gens, keys, runs_of) -> dict:
     return errors
 
 
-def changed_files() -> set[str] | None:
-    """Files that differ from the last commit (staged, unstaged or new), or None without git."""
+def changed_files(new: bool = True) -> set[str] | None:
+    """Files that differ from the last commit (staged, unstaged or, with new=True, new), or None without git."""
     import subprocess
     try:
         out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=ROOT,
                              capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
-    return {line[3:].split(" -> ")[-1].strip('"') for line in out.splitlines()}
+    return {line[3:].split(" -> ")[-1].strip('"') for line in out.splitlines()
+            if new or line[:2] not in ("??", "A ")}
 
 
 def preview(gen, per_variant: int = 2) -> Path:
@@ -231,7 +232,8 @@ def main():
     print("-" * 85)
     bad = 0
     changed = changed_files()
-    lib = changed is None or any(f.startswith("kangaroo/") or f == "check.py" for f in changed)
+    edited = changed_files(new=False)       # a brand-new kangaroo/ file only reaches the new generators using it
+    lib = changed is None or any(f.startswith("kangaroo/") or f == "check.py" for f in edited)
     full = {key for key in pool if key in gens and
             (args.all or lib or f"generators/{key}.py" in changed)}
     runs_of = {key: (args.runs if key in full else min(QUICK_RUNS, args.runs)) for key in pool if key in gens}
