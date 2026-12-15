@@ -369,8 +369,9 @@ function studyCard(k, a, g, q, studied, learned) {
 
 // ------------------------------------------------------------------ PDF for both kids
 // 20 aligned questions (make_exam.py --plan "...:key@r1,..." through the Generate Practice Exam workflow, like the
-// exam website's personal exam): the skills of both kids' open study questions (most cards first), each once and
-// then a second time, then the skills under Done, then other skills that are not solid for a child, weakest first.
+// exam website's personal exam), one per skill, never two of the same skill (fewer than 20 when there are fewer
+// skills): the skills of both kids' open study questions (most cards first), then the skills under Done, then other
+// skills that are not solid for a child, weakest first.
 const PDF_KIDS = KIDS.filter((k) => k.id !== "koray"), PDF_COUNT = 20, PDF_NAME = "Deniz and Toprak";
 
 async function pdfSkills() {
@@ -390,10 +391,7 @@ async function pdfSkills() {
     const then = byCount(done).filter((key) => !open.has(key));
     const rest = [...weak].filter(([key]) => known.has(key) && !open.has(key) && !done.has(key))
         .sort((x, y) => x[1] - y[1]).map(([key]) => key);
-    const order = [...first, ...first, ...then, ...rest];
-    const all = [...first, ...then, ...rest];
-    while (order.length < PDF_COUNT && all.length) order.push(...all);
-    return order.slice(0, PDF_COUNT);
+    return [...first, ...then, ...rest].slice(0, PDF_COUNT);       // one question per skill: fewer if fewer skills
 }
 
 let pdfUrl = null, pdfRunning = false;
@@ -460,7 +458,7 @@ async function makeStudyPdf() {
         $("pdf-save").href = pdfUrl;
         $("pdf-save").download = `study-together-${name}`;
         $("pdf-done").hidden = false;
-        say(`${name} is ready (${secs()} s).`);
+        say(`${name} is ready: ${keys.length} questions (${secs()} s).`);
     } catch (e) {
         say("");
         $("pdf-error").textContent = e.message;
