@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Session</title>
+    <link rel="stylesheet" href="https://koraytugay.github.io/kt-styles/dist/kt.min.css">
+    <style>
+        /* layout glue only */
+        .mk-page { max-width: 900px; }
+        .mk-lock { max-width: 420px; margin: var(--kt-space-8) auto 0; }
+        .mk-rich p { margin: 0 0 0.6em; }
+        .mk-rich ul { margin: 0 0 0.6em; padding-left: 1.4em; }
+        .mk-rich li { margin: 0.15em 0; }
+        .mk-rich > :last-child { margin-bottom: 0; }
+        .mk-qtext { font-size: var(--kt-fs-lg); line-height: var(--kt-leading-normal); }
+        .mk-fig { margin: var(--kt-space-4) 0; }
+        .mk-fig svg, .kt-choice svg { max-width: 100%; height: auto; }
+        .mk-fig svg { display: block; margin: 0 auto; }
+    </style>
+</head>
+<body>
+<div class="kt-container mk-page">
+    <p class="kt-mt-4"><a href="parent.html">← Parent view</a></p>
+    <header class="kt-page-header">
+        <h1 class="kt-page-title" id="title">Session</h1>
+        <p class="kt-page-subtitle" id="subtitle"></p>
+    </header>
+    <section id="lock" hidden>
+        <form class="kt-card kt-card--padded kt-stack mk-lock" id="lock-form">
+            <h2 class="kt-section-title kt-m-0">Password</h2>
+            <input class="kt-input" type="password" id="lock-password" autocomplete="current-password" placeholder="Password">
+            <label class="kt-check"><input type="checkbox" id="lock-remember" checked> Remember on this computer</label>
+            <div class="kt-alert kt-alert--danger" id="lock-error" hidden></div>
+            <div><button type="submit" class="kt-btn kt-btn--primary">Unlock</button></div>
+        </form>
+    </section>
+    <section id="view" hidden>
+        <div class="kt-loading" id="loading"><div class="kt-spinner"></div>Loading answers…</div>
+        <div id="content" hidden>
+            <div class="kt-stat-row" id="summary"></div>
+            <p class="kt-text-secondary kt-mt-4">Newest first. The first pick is red when it was wrong, the right
+                answer is green. Updates every minute while the session is going on.</p>
+            <div class="kt-stack kt-mt-3" id="answers"></div>
+        </div>
+    </section>
+</div>
+<script src="secrets.js"></script>
+<script src="smart.js"></script>
+<script src="session.js"></script>
+</body>
+</html>
