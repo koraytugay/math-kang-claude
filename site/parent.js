@@ -140,7 +140,14 @@ function renderSessions(real) {
         const n = (f) => String(s.filter(f).length);
         const when = el("td", null, `${day(first)}, ${clock(first)} - ${clock(end)} `);
         if (live) when.append(el("span", "kt-badge kt-badge--soft-success", "now"));
-        const tr = el("tr");
+        const key = String(s[0].at), open = openSessions.has(key);
+        const tr = el("tr", "is-clickable");
+        tr.tabIndex = 0;
+        tr.title = "Show the questions of this session";
+        tr.setAttribute("aria-expanded", String(open));
+        when.prepend(el("span", "kt-text-secondary", open ? "▾ " : "▸ "));
+        tr.onclick = () => { if (openSessions.has(key)) openSessions.delete(key); else openSessions.add(key); renderSessions(real); };
+        tr.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tr.onclick(); } };
         tr.append(when,
             el("td", "kt-num", String(Math.max(1, Math.round((end - first) / 60e3)))),
             el("td", "kt-num", String(s.length)),
@@ -154,11 +161,80 @@ function renderSessions(real) {
             tr.append(el("td", "kt-num", at.length ? `${at.length} (${right})` : ""));
         }
         body.append(tr);
+        if (open) body.append(sessionDetail(key, s));
     }
     if (!sessions.length) {
         const tr = el("tr"), td = el("td", "kt-text-secondary", "No answers yet.");
         td.colSpan = 10; tr.append(td); body.append(tr);
     }
+}
+
+// A clicked session opens a row under it with its questions, newest first. Open sessions stay open when the
+// table refreshes; a session's list is built again only when it has new answers (so an open solution stays open).
+const openSessions = new Set(), detailCache = new Map();
+
+function sessionDetail(key, s) {
+    const cached = detailCache.get(key);
+    if (cached && cached.n === s.length && cached.kid === kid.id) return cached.tr;
+    const tr = el("tr"), td = el("td");
+    td.colSpan = 10;
+    const box = el("div", "kt-stack mk-study");
+    box.append(el("div", "kt-text-secondary", "Loading questions…"));
+    td.append(box); tr.append(td);
+    detailCache.set(key, { n: s.length, kid: kid.id, tr });
+    Promise.all([...s].reverse().map(async (a) => {
+        const g = index.generators.find((x) => x.key === a.gen);
+        const q = g ? (await bankFor(g)).find((x) => x.id === a.id) : null;
+        return answerCard(a, g, q);
+    })).then((cards) => box.replaceChildren(...cards))
+        .catch((e) => box.replaceChildren(el("div", "kt-alert kt-alert--danger", `Could not load: ${e.message}`)));
+    return tr;
+}
+
+/** One answered question, read-only: what the child picked first, the right answer, the solution. */
+function answerCard(a, g, q) {
+    const card = el("div", "kt-card kt-card--padded kt-stack");
+    const head = el("div", "kt-cluster");
+    head.append(el("span", "kt-fw-bold", `${clock(a.at)} · ${g ? `${g.label} · ${g.keywords[0] || ""}` : a.gen}`),
+        el("span", "kt-badge kt-badge--soft-info", LEVEL_NAME[rungOf(a.gen, a.difficulty, a.harder, a.variant)] || ""));
+    const [label, cls] = a.chosen < 0 ? ["Skipped", "kt-badge--orange"]
+        : a.correct ? ["Right", "kt-badge--soft-success"]
+        : a.second_try ? ["Wrong, then right on the second try", "kt-badge--soft-warning"]
+        : a.second_try === false ? ["Wrong twice", "kt-badge--soft-danger"] : ["Wrong", "kt-badge--soft-danger"];
+    head.append(el("span", `kt-badge ${cls}`, label));
+    if (a.seconds != null) head.append(el("span", "kt-text-secondary", `${a.seconds} s`));
+    card.append(head);
+    if (!q) {
+        card.append(el("div", "kt-text-secondary", "This question is no longer in the question bank (the generator changed)."));
+        return card;
+    }
+    const t = el("div", "mk-rich"); t.innerHTML = q.text; card.append(t);
+    if (q.figure) { const f = el("div", "mk-fig"); f.innerHTML = q.figure; card.append(f); }
+    if (q.after) { const t2 = el("div", "mk-rich"); t2.innerHTML = q.after; card.append(t2); }
+    const row = q.choice_figures || Math.max(...q.choices.map((c) => plain(c).length)) <= 14;
+    const opts = el("div", `kt-choices${row ? " kt-choices--row" : ""}`);
+    q.choices.forEach((c, i) => {
+        const b = el("button", `kt-choice${q.choice_figures ? " kt-choice--stacked" : ""}`);
+        b.type = "button"; b.disabled = true;
+        if (i === q.answer) b.classList.add("kt-choice--success");
+        else if (i === a.chosen) b.classList.add("kt-choice--danger");
+        b.append(el("span", "kt-choice__key", LETTER[i]));
+        const lab = el("span", "kt-choice__label");
+        lab.innerHTML = q.choice_figures ? q.choice_figures[i] : c;
+        b.append(lab);
+        opts.append(b);
+    });
+    card.append(opts);
+    if (a.chosen >= 0 && a.chosen !== q.answer) {
+        const why = q.mistakes?.[a.chosen];
+        card.append(el("div", "kt-text-secondary",
+            `First pick ${LETTER[a.chosen]}${why ? `: what you get if you ${why}` : ""}.`));
+    }
+    const sol = el("details");
+    sol.append(el("summary", null, "Solution"));
+    const st = el("div", "mk-rich kt-mt-2"); st.innerHTML = q.solution; sol.append(st);
+    card.append(sol);
+    return card;
 }
 
 /** Reload only the sessions table (the rest of the page may be in use: study cards). */
