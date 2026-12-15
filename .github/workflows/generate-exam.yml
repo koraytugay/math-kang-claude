@@ -74,7 +74,7 @@ on:
         type: boolean
         default: false
       canada_2023:
-        description: 'Canada Math Kangaroo 2023, Grade 5-6: cube net, spiral stairs, mirror clock, jumping round a ring, flipping a stack'
+        description: 'Canada Math Kangaroo 2023, Grade 5-6: cube net, spiral stairs, mirror clock, jumping round a ring, flipping a stack, rebuilding a tower'
         type: boolean
         default: false
       # END contests
