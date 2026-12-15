@@ -71,6 +71,20 @@
                 mark it as studied, or by itself when a later question of the same skill was answered right.
                 "Studied together" also puts that skill in the first 3 questions of the child's next session (a different
                 question of the same skill), until the child has answered one.</p>
+            <div class="kt-card kt-card--padded kt-stack kt-mt-3 mk-study">
+                <div class="kt-cluster">
+                    <button type="button" class="kt-btn kt-btn--primary" id="pdf-make">Make a PDF (20 questions)</button>
+                    <span class="kt-text-secondary" id="pdf-status"></span>
+                </div>
+                <p class="kt-text-secondary kt-m-0">For both kids, not one child: 20 new questions, all at the aligned level,
+                    from the skills of the questions to study (Deniz's and Toprak's, the most missed first), then the skills
+                    under Done, then other skills that are not solid yet. Takes about a minute.</p>
+                <div class="kt-alert kt-alert--danger" id="pdf-error" hidden></div>
+                <div class="kt-cluster" id="pdf-done" hidden>
+                    <a class="kt-btn kt-btn--primary" id="pdf-open" target="_blank" rel="noopener">Open PDF</a>
+                    <a class="kt-btn" id="pdf-save">Download</a>
+                </div>
+            </div>
             <div class="kt-stack kt-mt-3 mk-study" id="study"></div>
             <details class="kt-mt-6" id="studied-box">
                 <summary class="kt-section-title" id="studied-title">Done</summary>

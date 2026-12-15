@@ -13,7 +13,7 @@ const KIDS = [{ id: "deniz", name: "Deniz" }, { id: "toprak", name: "Toprak" }, 
 const LEVEL_NAME = RUNG_NAMES;   // easier / aligned / harder than the contest original (smart.js)
 const LETTER = "ABCDE";
 
-let secrets = null, index = null, kid = KIDS[0], showing = 0;
+let secrets = null, index = null, cfg = null, kid = KIDS[0], showing = 0;
 const banks = new Map();
 const bankFor = (g) => {
     if (!banks.has(g.key)) banks.set(g.key, fetch(g.file).then((r) => r.json()));
@@ -96,20 +96,15 @@ async function show(k) {
         body.append(tr);
     }
 
-    // the exact questions to study together: first try wrong or skipped, not yet marked as studied, and not
-    // learned since (a later question of the same skill right on the first try, not a quick guess)
-    const done = await studiedSet(k.id);
+    // the exact questions to study together (studyItems): Solid skills and removed questions are left out
+    const [done, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
     if (ticket !== showing) return;
-    const once = new Set();                     // the same exact question missed twice: one card (the newest)
-    const wrong = real.filter((a) => !a.correct).reverse().filter((a) => !once.has(a.id) && once.add(a.id));
     const cards = [];
-    for (const a of wrong) {
+    for (const { a, learned, studied } of studyItems(real, states, done, removed)) {
         const g = gens.find((x) => x.key === a.gen);
         const q = g ? (await bankFor(g)).find((x) => x.id === a.id) : null;
         if (ticket !== showing) return;
-        const learned = real.find((b) => b.gen === a.gen && b.correct && new Date(b.at) > new Date(a.at)
-            && !isGuess(b.difficulty, b.seconds));
-        cards.push(studyCard(k, a, g, q, done.has(a.id), learned));
+        cards.push(studyCard(k, a, g, q, studied, learned));
     }
     $("study").replaceChildren(...cards.filter((c) => !c.dataset.studied));
     $("studied").replaceChildren(...cards.filter((c) => c.dataset.studied));
@@ -190,10 +185,38 @@ async function sql() {
     }
     return sqlFn;
 }
-async function studiedSet(profileId) {
+/** The refs of one kind of open note ('studied', 'removed') of a child. */
+async function notesSet(profileId, kind) {
     const db = await sql();
-    const rows = await db`select ref from study_notes where profile_id = ${profileId} and kind = 'studied' and done_at is null`;
+    const rows = await db`select ref from study_notes where profile_id = ${profileId} and kind = ${kind} and done_at is null`;
     return new Set(rows.map((r) => r.ref));
+}
+
+/**
+ * One child's questions to study: first try wrong or skipped, newest first, the same question once. Left out: a
+ * question the parent removed, and every question of a skill that is Solid now (checked each time the page loads,
+ * so they go by themselves as skills become solid). learned: a later question of the same skill right on the
+ * first try (not a quick guess); studied: marked "Studied together". Either one puts the card under Done.
+ */
+function studyItems(real, states, studied, removed) {
+    const once = new Set();
+    return real.filter((a) => !a.correct).reverse()
+        .filter((a) => !once.has(a.id) && once.add(a.id))
+        .filter((a) => !removed.has(a.id) && status(states.get(a.gen))[0] !== "Solid")
+        .map((a) => ({
+            a, studied: studied.has(a.id),
+            learned: real.find((b) => b.gen === a.gen && b.correct && new Date(b.at) > new Date(a.at)
+                && !isGuess(b.difficulty, b.seconds)),
+        }));
+}
+
+/** "Remove" on a card: a 'removed' note, the question no longer shows (in To study together or Done). */
+async function removeQuestion(profileId, qid) {
+    const db = await sql();
+    await db`insert into study_notes (profile_id, kind, ref)
+             select ${profileId}, 'removed', ${qid}
+             where not exists (select 1 from study_notes where profile_id = ${profileId} and kind = 'removed'
+                               and ref = ${qid} and done_at is null)`;
 }
 async function markStudied(profileId, qid, on) {
     const db = await sql();
@@ -305,10 +328,9 @@ function studyCard(k, a, g, q, studied, learned) {
         tools.append(check, reveal);
         card.append(tools, note);
     }
-    if (learned) return card;                   // done by itself, nothing to undo
-    const btn = el("button", studied ? "kt-btn" : "kt-btn", studied ? "Undo - study again" : "Studied together");
-    btn.type = "button";
-    btn.onclick = async () => {
+    const btn = learned ? null : el("button", studied ? "kt-btn" : "kt-btn", studied ? "Undo - study again" : "Studied together");
+    if (btn) btn.type = "button";
+    if (btn) btn.onclick = async () => {
         btn.disabled = true;
         try {
             await markStudied(k.id, a.id, !card.dataset.studied);
@@ -319,9 +341,129 @@ function studyCard(k, a, g, q, studied, learned) {
         } catch (e) { alert(`Could not save: ${e.message}`); }
         btn.disabled = false;
     };
-    const foot = el("div", "kt-mt-2"); foot.append(btn); card.append(foot);
+    const foot = el("div", "kt-cluster kt-mt-2");
+    if (btn) foot.append(btn);                  // learned: done by itself, nothing to undo
+    const rm = el("button", "kt-btn kt-btn--ghost kt-ml-auto", "Remove");
+    rm.type = "button";
+    rm.title = "Take this question off the list for good";
+    rm.onclick = async () => {
+        rm.disabled = true;
+        try {
+            await removeQuestion(k.id, a.id);
+            card.remove();
+            if (!$("study").querySelector(".mk-card")) $("study").replaceChildren(el("div", "kt-text-secondary", "Nothing to study right now."));
+            countStudy();
+        } catch (e) { rm.disabled = false; alert(`Could not save: ${e.message}`); }
+    };
+    foot.append(rm);
+    card.append(foot);
     return card;
 }
+
+// ------------------------------------------------------------------ PDF for both kids
+// 20 aligned questions (make_exam.py --plan "...:key@r1,..." through the Generate Practice Exam workflow, like the
+// exam website's personal exam): the skills of both kids' open study questions (most cards first), each once and
+// then a second time, then the skills under Done, then other skills that are not solid for a child, weakest first.
+const PDF_KIDS = KIDS.filter((k) => k.id !== "koray"), PDF_COUNT = 20, PDF_NAME = "Deniz and Toprak";
+
+async function pdfSkills() {
+    const open = new Map(), done = new Map(), weak = new Map();
+    const add = (m, key, v = 1) => m.set(key, (m.get(key) ?? 0) + v);
+    for (const k of PDF_KIDS) {
+        const attempts = await fetchAttempts(secrets.db, k.id);
+        const real = attempts.filter((a) => !a.variant?.startsWith("warmup:"));
+        const states = skillStates(attempts);
+        const [studied, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
+        for (const it of studyItems(real, states, studied, removed)) add(it.studied || it.learned ? done : open, it.a.gen);
+        for (const [key, st] of states) if (status(st)[0] !== "Solid") weak.set(key, Math.min(weak.get(key) ?? 1e9, st.score));
+    }
+    const known = new Set(index.generators.map((g) => g.key));
+    const byCount = (m) => [...m].filter(([key]) => known.has(key)).sort((x, y) => y[1] - x[1]).map(([key]) => key);
+    const first = byCount(open);
+    const then = byCount(done).filter((key) => !open.has(key));
+    const rest = [...weak].filter(([key]) => known.has(key) && !open.has(key) && !done.has(key))
+        .sort((x, y) => x[1] - y[1]).map(([key]) => key);
+    const order = [...first, ...first, ...then, ...rest];
+    const all = [...first, ...then, ...rest];
+    while (order.length < PDF_COUNT && all.length) order.push(...all);
+    return order.slice(0, PDF_COUNT);
+}
+
+let pdfUrl = null, pdfRunning = false;
+async function makeStudyPdf() {
+    if (pdfRunning) return;
+    const say = (t) => { $("pdf-status").textContent = t; };
+    const gh = async (path, opts = {}) => {
+        const r = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, {
+            ...opts, cache: "no-store",
+            headers: { Authorization: `Bearer ${secrets.github}`, Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28", ...(opts.headers || {}) },
+        });
+        if (!r.ok) throw new Error(`GitHub answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
+        return r;
+    };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const examNames = async () => (await (await gh("/contents/output/exams")).json()).map((f) => f.name).filter((n) => n.endsWith(".pdf"));
+    pdfRunning = true;
+    $("pdf-make").disabled = true;
+    $("pdf-error").hidden = true;
+    $("pdf-done").hidden = true;
+    const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000);
+    try {
+        if (!secrets.github) throw new Error("The unlocked secrets have no GitHub token.");
+        if (!cfg) cfg = await fetch("questions.json", { cache: "no-store" }).then((r) => r.json());
+        say("Picking the questions…");
+        const keys = await pdfSkills();
+        if (!keys.length) throw new Error("There is nothing to study and no skill that is not solid yet.");
+        const items = keys.map((key) => `${key}@r1`).join(",");          // r1 = aligned with the contest question
+        say("Asking GitHub to start…");
+        const before = new Set(await examNames());
+        const lastRun = (await (await gh(`/actions/workflows/${cfg.workflow}/runs?per_page=1`)).json()).workflow_runs[0]?.id ?? 0;
+        await gh(`/actions/workflows/${cfg.workflow}/dispatches`, {
+            method: "POST",
+            body: JSON.stringify({ ref: "main", inputs: { questions: String(PDF_COUNT), harder: "false", one_each: "false",
+                website: `plan:${PDF_NAME}:${items}` } }),
+        });
+        let run = null;
+        while (!run) {
+            if (secs() > 90) throw new Error("GitHub did not start the run. Try again in a minute.");
+            await sleep(3000);
+            say(`Waiting for GitHub to start… (${secs()} s)`);
+            const r = await gh(`/actions/workflows/${cfg.workflow}/runs?event=workflow_dispatch&per_page=5`);
+            run = (await r.json()).workflow_runs.filter((x) => x.id > lastRun).pop() || null;
+        }
+        while (run.status !== "completed") {
+            if (secs() > 600) throw new Error("This is taking too long. Check the run on GitHub.");
+            say(`Making the PDF… (${secs()} s, usually about a minute)`);
+            await sleep(4000);
+            run = await (await gh(`/actions/runs/${run.id}`)).json();
+        }
+        if (run.conclusion !== "success") throw new Error(`The run ended with "${run.conclusion}": ${run.html_url}`);
+        say("Fetching the PDF…");
+        let name = null;
+        for (let i = 0; i < 10 && !name; i++) {
+            name = (await examNames()).filter((n) => !before.has(n)).sort().pop() || null;
+            if (!name) await sleep(2000);
+        }
+        if (!name) throw new Error("The run finished, but no new PDF showed up in output/exams.");
+        const pdf = await gh(`/contents/output/exams/${name}`, { headers: { Accept: "application/vnd.github.raw" } });
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        pdfUrl = URL.createObjectURL(new Blob([await pdf.arrayBuffer()], { type: "application/pdf" }));
+        $("pdf-open").href = pdfUrl;
+        $("pdf-save").href = pdfUrl;
+        $("pdf-save").download = `study-together-${name}`;
+        $("pdf-done").hidden = false;
+        say(`${name} is ready (${secs()} s).`);
+    } catch (e) {
+        say("");
+        $("pdf-error").textContent = e.message;
+        $("pdf-error").hidden = false;
+    } finally {
+        pdfRunning = false;
+        $("pdf-make").disabled = false;
+    }
+}
+$("pdf-make").onclick = () => makeStudyPdf();
 
 function start(s) {
     secrets = s;
