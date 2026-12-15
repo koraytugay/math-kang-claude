@@ -12,7 +12,8 @@ const el = (tag, cls, text) => {
 };
 const KIDS = { deniz: "Deniz", toprak: "Toprak", koray: "Koray (test)" };
 const LETTER = "ABCDE";
-// The same as the parent view: answers less than SESSION_GAP apart are one session, "now" if under LIVE_GAP old.
+// The same as the parent view: answers less than SESSION_GAP apart are one session, "now" if under LIVE_GAP old
+// and Stop was not pressed after it.
 const SESSION_GAP = 30 * 60e3, LIVE_GAP = 10 * 60e3;
 const params = new URLSearchParams(location.search);
 const kidId = params.get("kid"), from = Number(params.get("from"));
@@ -94,7 +95,9 @@ async function render() {
         $("answers").replaceChildren(el("div", "kt-text-secondary", "This session was not found."));
         return;
     }
-    const first = new Date(s[0].at), end = new Date(s.at(-1).at), live = Date.now() - end < LIVE_GAP;
+    const lastEnd = await fetchLastEnd(secrets.db, kidId);     // Stop pressed after the last answer: not "now"
+    const first = new Date(s[0].at), end = new Date(s.at(-1).at);
+    const live = Date.now() - end < LIVE_GAP && lastEnd < end.getTime();
     $("title").textContent = `${KIDS[kidId] || kidId} · ${day(first)}`;
     document.title = `${KIDS[kidId] || kidId} · ${day(first)} · Session`;
     const sub = $("subtitle");

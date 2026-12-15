@@ -42,6 +42,8 @@ async function show(k) {
     const real = attempts.filter((a) => !a.variant?.startsWith("warmup:"));
     const states = skillStates(attempts);
     const gens = index.generators;
+    lastEnd = await fetchLastEnd(secrets.db, k.id);
+    if (ticket !== showing) return;
     renderSessions(real);
 
     // summary (for the parent only)
@@ -116,8 +118,10 @@ async function show(k) {
 
 // ------------------------------------------------------------------ sessions
 // The attempts table has no session column: answers less than SESSION_GAP apart are one session. A session
-// whose last answer is under LIVE_GAP old is shown as "now" (the child may still be practising).
+// whose last answer is under LIVE_GAP old is shown as "now" (the child may still be practising), unless the child
+// pressed Stop after that answer (lastEnd: practice.js saves an 'ended' note).
 const SESSION_GAP = 30 * 60e3, LIVE_GAP = 10 * 60e3, SHOW_SESSIONS = 10;
+let lastEnd = 0;
 const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 function renderSessions(real) {
@@ -131,7 +135,7 @@ function renderSessions(real) {
     body.innerHTML = "";
     for (const s of sessions.slice(-SHOW_SESSIONS).reverse()) {
         const first = new Date(s[0].at), end = new Date(s.at(-1).at);
-        const live = Date.now() - end < LIVE_GAP;
+        const live = Date.now() - end < LIVE_GAP && lastEnd < end.getTime();
         const n = (f) => String(s.filter(f).length);
         const when = el("td");
         const url = `session.html?kid=${encodeURIComponent(kid.id)}&from=${first.getTime()}`;
@@ -168,6 +172,9 @@ async function refreshSessions() {
     const k = kid, ticket = showing;
     const attempts = await fetchAttempts(secrets.db, k.id);
     if (k !== kid || ticket !== showing) return;
+    const ended = await fetchLastEnd(secrets.db, k.id);
+    if (k !== kid || ticket !== showing) return;
+    lastEnd = ended;
     renderSessions(attempts.filter((a) => !a.variant?.startsWith("warmup:")));
 }
 setInterval(() => refreshSessions().catch((e) => console.error(e)), 60e3);

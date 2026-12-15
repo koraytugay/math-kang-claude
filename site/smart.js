@@ -168,6 +168,14 @@ function planSkills(gens, states, n, retries = []) {
 }
 
 /** A child's answers from the database, oldest first (exam and parent pages; practice has DbStore). */
+/** When the child last ended a session with Stop (practice.js saves an 'ended' study note), in ms; 0 if never. */
+async function fetchLastEnd(dbUrl, profileId) {
+    const m = await import("https://cdn.jsdelivr.net/npm/@neondatabase/serverless@1.2.0/+esm");
+    const sql = m.neon(dbUrl, { disableWarningInBrowsers: true });
+    const rows = await sql`select max(created_at) as at from study_notes where profile_id = ${profileId} and kind = 'ended'`;
+    return rows[0]?.at ? new Date(rows[0].at).getTime() : 0;
+}
+
 async function fetchAttempts(dbUrl, profileId) {
     const m = await import("https://cdn.jsdelivr.net/npm/@neondatabase/serverless@1.2.0/+esm");
     const sql = m.neon(dbUrl, { disableWarningInBrowsers: true });

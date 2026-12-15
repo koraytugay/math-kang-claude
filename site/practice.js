@@ -33,6 +33,7 @@ class LocalStore {
     async attempts(p) { return this.read(p).attempts; }
     async retries() { return []; }
     async finishRetry() { /* nothing is saved in this browser */ }
+    async endSession() { /* nothing is saved in this browser */ }
     async recordAttempt(p, a) {
         const d = this.read(p);
         d.attempts.push(a);
@@ -64,6 +65,13 @@ class DbStore {
         await this.ready;
         await this.sql`update study_notes set done_at = now()
                        where profile_id = ${p} and kind = 'retry' and ref = ${gen} and done_at is null`;
+    }
+    /** Stop / Stop for now: the parent view stops showing this session as "now" (study_notes kind 'ended'). */
+    async endSession(p) {
+        await this.ready;
+        // the child's clock, like the answers' times (created_at of attempts), so the two compare fairly
+        await this.sql`insert into study_notes (profile_id, kind, ref, created_at)
+                       values (${p}, 'ended', '', ${new Date().toISOString()})`;
     }
     async insert(p, a) {
         await this.sql`insert into attempts (profile_id, question_id, gen, variant, difficulty, harder, chosen,
@@ -500,6 +508,7 @@ function next() {
 }
 
 function finish() {
+    if (results.length) store.endSession(profile.id).catch((e) => console.error(e));
     $("done-title").textContent = `Nice work, ${profile.name}!`;
     const box = $("done-mistakes");
     box.innerHTML = "";
