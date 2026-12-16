@@ -19,7 +19,6 @@ const PROFILES = [
 ];
 const TEST_PROFILE = "koray";    // the parent's test profile opens each question with the right answer picked
 const BATCH = 10;                // sessions are endless: the next BATCH questions are picked as they run out
-const BREAK_EVERY = 15, BREAK_MINUTES = 25;   // then a soft "want a break?" (they can just go on)
 const MAX_SECONDS = 300;         // a question left open longer (idle tab, a snack) is saved as 5 minutes, not 404 seconds
 const secondsSince = (t) => Math.min(MAX_SECONDS, Math.round((Date.now() - t) / 1000));
 
@@ -128,6 +127,22 @@ function chooseQuestion(bank, gen, rung, free, seen) {
     return list[Math.floor(Math.random() * list.length)];
 }
 
+// An easy question, for morale: the easier rung of a skill the child knows well (one of the best few by score),
+// never a question the child has seen. Two easy ones open every session (then the plan ramps up), and one comes
+// right after a question answered wrong, right only on the second try, or skipped (parent, 2026-12-15).
+const EASY_START = 2, EASY_FROM_BEST = 8;
+async function easyQuestion(states, avoidGens, usedIds) {
+    const known = index.generators.filter((g) => states.has(g.key) && !avoidGens.has(g.key)
+        && states.get(g.key).status !== "needs work");
+    const best = known.sort((a, b) => states.get(b.key).score - states.get(a.key).score).slice(0, EASY_FROM_BEST);
+    const pool = best.length ? best : index.generators.filter((g) => !avoidGens.has(g.key));
+    if (!pool.length) return null;
+    const g = pool[Math.floor(Math.random() * pool.length)];
+    const seen = new Set([...myAttempts.map((a) => a.id), ...usedIds]);
+    const q = chooseQuestion(await bankFor(g), g.key, 0, (x) => !usedIds.has(x.id), seen);
+    return q ? { ...q, gen: g.key, teach: g.teach, easy: true } : null;
+}
+
 // exclude: ids already in this session. The first batch also keeps the states for the summary.
 async function buildSession(profile, exclude = [], first = true) {
     const attempts = await store.attempts(profile.id);
@@ -173,7 +188,24 @@ async function buildSession(profile, exclude = [], first = true) {
         }
         qs.splice(k, 0, ...picks);
     }
+    if (first) {                                  // start easy: two easy questions of two different skills
+        const easy = [];
+        for (let i = 0; i < EASY_START; i++) {
+            const avoid = new Set([...easy, ...qs.slice(0, 2)].map((q) => q.gen));
+            const q = await easyQuestion(states, avoid, new Set([...easy, ...qs].map((x) => x.id)));
+            if (q) easy.push(q);
+        }
+        qs.unshift(...easy);
+    }
     return qs;
+}
+
+/** After a miss (wrong, right only on the second try, or skipped): an easy question next, not two boosts in a row. */
+async function boostAfter(q) {
+    if (q.easy && session[pos - 1]?.easy) return;  // missed two easy ones in a row: back to the plan
+    const avoid = new Set([q.gen, session[pos + 1]?.gen].filter(Boolean));
+    const e = await easyQuestion(sessionStates, avoid, new Set(session.map((x) => x.id)));
+    if (e) session.splice(pos + 1, 0, e);
 }
 
 // ------------------------------------------------------------------ screens
@@ -227,10 +259,10 @@ async function start(p) {
         return;
     }
     $("skip-row").hidden = false;
-    pos = 0; results = []; refill = null; startedAt = Date.now(); lastBreak = { at: startedAt, n: 0 };
+    pos = 0; results = []; refill = null;
     renderQuestion();
 }
-let refill = null, startedAt = 0, lastBreak = { at: 0, n: 0 };
+let refill = null;
 /** The next batch, picked in the background a few questions before the session runs out. */
 function refillSoon() {
     if (refill || session.length - pos > 3) return;
@@ -351,6 +383,7 @@ async function skip() {
     const seconds = secondsSince(shownAt);
     results.push({ q, chosen: SKIPPED, correct: false });
     await adaptLater(q, false, seconds);
+    if (!q.isWarmup) await boostAfter(q).catch((e) => console.error(e));                // an easy one next
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
         chosen: SKIPPED, correct: false, second_try: null, seconds, at: new Date().toISOString(),
@@ -378,6 +411,7 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     results.push({ q, chosen, correct });
     // The same skill later in this session: one rung up after a right answer, one down after a wrong one.
     await adaptLater(q, correct, seconds);
+    if (!correct && !q.isWarmup) await boostAfter(q).catch((e) => console.error(e));   // an easy one next
     let saveNote = "";
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
@@ -402,10 +436,6 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     ].filter(Boolean).map((t, k) => `<div${k ? ' class="kt-mt-2"' : ""}>${t}</div>`).join("") + saveNote;
     $("next").textContent = "Next question";
     $("teach-btn").hidden = correct || !q.teach;
-    // A soft break hint every BREAK_EVERY questions or BREAK_MINUTES minutes; they can just go on.
-    const breakTime = results.length - lastBreak.n >= BREAK_EVERY || Date.now() - lastBreak.at >= BREAK_MINUTES * 60e3;
-    $("break").hidden = !breakTime;
-    if (breakTime) lastBreak = { at: Date.now(), n: results.length };
     $("feedback").hidden = false;
     $("next").focus();
     stickerCheck(attempt);
@@ -484,15 +514,8 @@ function cheer(q, correct, right) {   // only after a right answer
     return pick(["Right!", "Well done!", "Nice!", "Correct - good thinking!"]);
 }
 
-// Two misses in a row: the next question is one from a skill the child is good at (if one is left).
+// After a miss an easy question is already next (boostAfter).
 function next() {
-    const recentRes = results.filter((r) => !r.q.isWarmup).slice(-2);
-    if (recentRes.length === 2 && recentRes.every((r) => !r.correct)) {
-        // a skill the child is good at, or an untried one (those start at the aligned rung)
-        const good = (q) => !q.isWarmup && (!sessionStates.has(q.gen) || sessionStates.get(q.gen).score >= 30);
-        const k = session.findIndex((q, j) => j > pos + 1 && good(q));
-        if (k > 0 && !session[pos + 1]?.retry && !good(session[pos + 1] || {})) [session[pos + 1], session[k]] = [session[k], session[pos + 1]];
-    }
     pos++;
     if (pos < session.length) { renderQuestion(); return; }
     // ran out before the background batch arrived: wait for it (or pick one now)
@@ -578,7 +601,6 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("teach")
 // ------------------------------------------------------------------ start
 $("teach-btn").onclick = openTeach;
 $("next").onclick = next;
-$("break-stop").onclick = finish;
 $("skip").onclick = skip;
 $("check").onclick = check;
 $("quit").onclick = () => (results.length ? finish() : (show("who"), renderProfiles(), clearProfileUrl()));
