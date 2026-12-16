@@ -17,8 +17,11 @@ the first number that works (answer 1), or count every number that fits one sum 
 
 Always two answers: if a and b are the hidden numbers, then x + b - y and y + a - x work too (they swap which
 results use a known number), and they differ from a and b because the four results are different. So the
-"how many" question is always 2; the other variants ask which one, the largest one, or the sum of the two
-hidden numbers (the same for both solutions: it is the result that uses no known number).
+"how many" question is always 2; the other aligned variant asks which number can be on the back.
+
+Steps up to the contest (parent, 2026-12-16: too hard, more easier versions, fewer aligned): all four sides
+shown (which result is impossible?), one hidden number, checking given pairs of hidden numbers, then the two
+aligned ones with numbers like the contest's.
 
 `check` tries every pair of hidden numbers from -20 to 100 and keeps the pairs whose four sums are exactly the
 four results.
@@ -26,8 +29,9 @@ four results.
 Grade 5-6 question for grade 4 kids: no step is harder than the original (parent, 2026-12-12).
 """
 from kangaroo import Fig, Question, variant
-from kangaroo.choices import number_in, numeric_choices, value_check
-from kangaroo.figures import row
+import re
+
+from kangaroo.choices import number_in, numeric_choices, text_choices, value_check
 
 META = {
     "source": "set-03/by_level/Grade_05-06/2023 Q26",
@@ -36,12 +40,11 @@ META = {
     "topics": ["logic", "arithmetic"],
     "keywords": ["coin sums", "hidden sides", "try and check"],
     "sticker": ("🪙", "Coin tosser"),   # earned when this skill is solid (website)
-    "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "rungs": ("easier", "easier", "aligned", "aligned"),
+    "version": 2,
 }
 
 NAMES = ["Peter", "Mia", "Leo", "Nina", "Sam", "Emma", "Ravi", "Zoe"]
-WORDS = {2: "two", 3: "three", 4: "four"}
 
 
 # ---------------------------------------------------------------- solving (independent, brute force)
@@ -65,11 +68,10 @@ def backs(x, y, results):
 
 
 # ---------------------------------------------------------------- building
-def coins(rng, harder, counts):
-    """x, y (the numbers we know), the four results, and the solutions, with as many different backs of the x-coin as
-    `counts` allows (with four different results it is always 2: if (a, b) works, so does
-    (x + b - y, y + a - x)). Every possible hidden number is a whole number from 1 up."""
-    top = 30 if harder else 15
+def coins(rng, top):
+    """x, y (the numbers we know, up to `top`), the four results, and the solutions (a, b). With four different
+    results there are always 2: if (a, b) works, so does (x + b - y, y + a - x). Every hidden number that works
+    is a whole number from 1 up."""
     while True:
         x, y = rng.sample(range(3, top + 1), 2)
         a, b = rng.randint(1, top), rng.randint(1, top)
@@ -77,10 +79,7 @@ def coins(rng, harder, counts):
         if len(res) != 4:
             continue
         sols = sorted(quick_pairs(x, y, res))
-        if any(p < 1 or q < 1 for p, q in sols):
-            continue
-        n = len({p for p, _ in sols})
-        if n in counts:
+        if all(p >= 1 and q >= 1 for p, q in sols):
             return x, y, sorted(res), sols
 
 
@@ -149,11 +148,39 @@ def labelled(correct, mist):
 
 # ---------------------------------------------------------------- variants
 @variant(difficulty=1,
+         key_idea="One number from each coin is on top, never two numbers from the same coin.")
+def all_shown(rng, harder):
+    """Every side is shown: which result is impossible? (Both sides of one coin are never on top together.)"""
+    top = 15 if harder else 9
+    while True:
+        x, a = rng.sample(range(1, top + 1), 2)
+        y, b = rng.sample(range(1, top + 1), 2)
+        res = sorted({x + y, x + b, a + y, a + b})
+        same = [v for v in (x + a, y + b) if v not in res]
+        if len(res) == 4 and same:
+            break
+    bad = rng.choice(same)
+    mist = [(p + q, f"forget that {p} and {q} can be on top together") for p, q in ((x, y), (x, b), (a, y), (a, b))]
+    choices, ai = numeric_choices(bad, mist, rng, lo=0)
+    name = rng.choice(NAMES)
+    text = (f"{name} has two coins with a number on each side. One coin has {x} on one side and {a} on the other "
+            f"side. The other coin has {y} on one side and {b} on the other side. {name} tosses both coins and "
+            f"adds the two numbers on top.\n\nWhich result can {name} <b>not</b> get?")
+    pair = (x, a) if bad == x + a else (y, b)
+    sol = (f"One number from each coin is on top: {x} + {y} = {x + y}, {x} + {b} = {x + b}, {a} + {y} = {a + y} "
+           f"and {a} + {b} = {a + b}. {bad} would need {pair[0]} and {pair[1]} on top together, but they are "
+           f"on the same coin.")
+    tops = {u + v for u in (x, a) for v in (y, b)}
+    return Question(text=text, figure=figure(x, y, a, b), choices=choices, answer=ai, solution=sol,
+                    check=lambda i: number_in(choices[i]) not in tops)
+
+
+@variant(difficulty=1,
          key_idea="Pair the hidden number with each side of the other coin: both sums must be among the results.")
 def back_of_one(rng, harder):
     """One coin is shown on both sides; find the one hidden number."""
     while True:
-        x, y, res, sols = coins(rng, harder, {2})
+        x, y, res, sols = coins(rng, 15 if harder else 10)
         a, b = rng.choice(sols)
         others = [s for s in res if s not in (x + y, a + y)]
         mist = [(s - y, f"take away {y}, but {y} is on the same coin as the hidden number") for s in others]
@@ -162,7 +189,7 @@ def back_of_one(rng, harder):
         mist += [(s - a, f"take {a} away from {s} without checking the sum with {x}")
                  for s in res if s != a + y and s - a != b]
         mist = labelled(b, mist)
-        if len(mist) >= 4 and sum(1 for p, _ in sols if p == a) == 1:
+        if len(mist) >= 4:
             break
     choices, ai = numeric_choices(b, mist, rng, lo=0)
     name = rng.choice(NAMES)
@@ -172,42 +199,52 @@ def back_of_one(rng, harder):
             f"What number is on the other side of the coin with {y}?")
     sol = (f"{x} + {y} = {x + y} and {a} + {y} = {a + y} are two of the results. The hidden number must give the "
            f"other two with {x} and with {a}: {x} + {b} = {x + b} and {a} + {b} = {a + b}.")
-    # independent: every b whose four sums with the shown sides are the results
     found = [q for q in range(-20, 101) if sorted([x + y, x + q, a + y, a + q]) == res]
     return Question(text=text, figure=figure(x, y, a, "?"), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, found[0] if len(found) == 1 else None))
 
 
 @variant(difficulty=2,
-         key_idea="Try every number the hidden side could be, and keep only the ones that make all four results.")
-def how_many(rng, harder):
-    """The contest question."""
+         key_idea="Put the pair on the coins and work out all four sums: every one of them must be in the list.")
+def which_pair(rng, harder):
+    """Check given pairs of hidden numbers: only one pair makes all four results."""
     while True:
-        x, y, res, sols = coins(rng, harder, {2})
-        n = len({p for p, _ in sols})
-        ncand = len(candidates(x, y, res))
-        mist = labelled(n, [(1, "stop at the first number that works"),
-                            (ncand, f"count every number that fits one sum with {y}, without checking the others"),
-                            (4, "count the four results"),
-                            (2 * n, "count the hidden numbers of both coins"),
-                            (x, f"give the number on the coin, not how many numbers can be on its back")])
-        if len(mist) >= 4:
+        x, y, res, sols = coins(rng, 15 if harder else 10)
+        good = set(sols)
+        nums = sorted({s - y for s in res} | {s - x for s in res})
+        one, two = [], []
+        for p in nums:
+            for q in nums:
+                if (p, q) in good or p < 1 or q < 1:
+                    continue
+                miss = [(u, v) for u, v in ((x, q), (p, y), (p, q)) if u + v not in res]
+                if not miss:   # every sum is in the list but two are equal: too sneaky for this step
+                    continue
+                lab = f"forget to check {miss[0][0]} + {miss[0][1]}"
+                (one if len(miss) == 1 else two).append((f"{p} and {q}", lab))
+        rng.shuffle(one)
+        rng.shuffle(two)
+        wrong = (one + two)[:4]
+        if len(wrong) == 4:
             break
-    choices, ai = numeric_choices(n, mist, rng, lo=0)
+    a, b = rng.choice(sols)
+    choices, ai = text_choices(f"{a} and {b}", wrong, rng)
     name = rng.choice(NAMES)
-    text = intro(name, x, y, res) + (f"\n\nHow many different numbers can be on the opposite side of the coin "
-                                     f"with {x} on the other side?")
-    sol = tries(x, y, res, sols) + f" So {n} different number{'s' if n > 1 else ''}."
+    text = intro(name, x, y, res) + (f"\n\nWhich two numbers can be hidden? The first number is on the back "
+                                     f"of the coin with {x}, the second on the back of the coin with {y}.")
+    sol = (f"With {a} and {b} the four sums are {x} + {y} = {x + y}, {x} + {b} = {x + b}, {a} + {y} = {a + y} and "
+           f"{a} + {b} = {a + b}: all four results. Every other pair gives a sum that is not in the list.")
+    ok = set(pairs(x, y, res))
     return Question(text=text, figure=figure(x, y), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, len(backs(x, y, res))))
+                    check=lambda i: tuple(int(n) for n in re.findall(r"\d+", choices[i])) in ok)
 
 
-@variant(difficulty=2,
+@variant(difficulty=2, rungs=("aligned", "aligned"),
          key_idea="Check a number with all four sums: the sum with the other coin's known side is not enough.")
 def which_can(rng, harder):
     """Which of these numbers can be on the back? Only one of the options works."""
     while True:
-        x, y, res, sols = coins(rng, harder, {2})
+        x, y, res, sols = coins(rng, 16 if harder else 12)
         good = {p for p, _ in sols}
         a = rng.choice(sorted(good))
         bs = {q for _, q in sols}
@@ -229,53 +266,24 @@ def which_can(rng, harder):
 
 
 @variant(difficulty=3,
-         key_idea="Find every number that works with all four sums before you choose the biggest.")
-def largest(rng, harder):
-    """The biggest number that can be on the back: you need all of them."""
+         key_idea="Try every number the hidden side could be, and keep only the ones that make all four results.")
+def how_many(rng, harder):
+    """The contest question."""
     while True:
-        x, y, res, sols = coins(rng, harder, {2})
-        good = sorted({p for p, _ in sols})
-        big = good[-1]
-        bad = [c for c in candidates(x, y, res) if c not in good]
-        mist = [(c, f"check only the sum with {y}, not the other sums") for c in bad]
-        mist += [(g, "stop at the first number that works") for g in good[:-1]]
-        mist += [(q, "find the hidden number of the other coin, not of this one") for _, q in sols]
-        mist += [(res[-1] - y, f"take {y} away from the largest result"),
-                 (res[-1] - x, f"take {x} away from the largest result")]
-        mist = labelled(big, mist)
+        x, y, res, sols = coins(rng, 16 if harder else 12)
+        n = len({p for p, _ in sols})
+        ncand = len(candidates(x, y, res))
+        mist = labelled(n, [(1, "stop at the first number that works"),
+                            (ncand, f"count every number that fits one sum with {y}, without checking the others"),
+                            (4, "count the four results"),
+                            (2 * n, "count the hidden numbers of both coins"),
+                            (x, f"give the number on the coin, not how many numbers can be on its back")])
         if len(mist) >= 4:
             break
-    choices, ai = numeric_choices(big, mist[:4], rng, lo=0)
+    choices, ai = numeric_choices(n, mist, rng, lo=0)
     name = rng.choice(NAMES)
-    text = intro(name, x, y, res) + (f"\n\nWhat is the <b>largest</b> number that can be on the opposite side "
-                                     f"of the coin with {x}?")
-    sol = tries(x, y, res, sols) + f" The largest is {big}."
+    text = intro(name, x, y, res) + (f"\n\nHow many different numbers can be on the opposite side of the coin "
+                                     f"with {x} on the other side?")
+    sol = tries(x, y, res, sols) + f" So {n} different number{'s' if n > 1 else ''}."
     return Question(text=text, figure=figure(x, y), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, max(backs(x, y, res))))
-
-
-@variant(difficulty=3,
-         key_idea="Find the hidden numbers by trying, or notice that the four results make two pairs with the same total.")
-def hidden_total(rng, harder):
-    """What do the two hidden numbers add up to? The same for every solution."""
-    x, y, res, sols = coins(rng, harder, {2})
-    a, b = sols[0]
-    t = a + b
-    mixed = [s for s in res if s not in (x + y, t)]
-    mist = labelled(t, [(x + y, "add the two numbers you can see"),
-                        (mixed[0], "pick a result that uses a number you can see"),
-                        (mixed[1], "pick a result that uses a number you can see"),
-                        (sum(res) // 2, "take half of all four results added together"),
-                        (res[-1] + res[0] - x - y, "add the largest and the smallest result and take away the "
-                                                   "numbers you can see")])
-    choices, ai = numeric_choices(t, mist[:4], rng, lo=0)
-    name = rng.choice(NAMES)
-    text = intro(name, x, y, res) + "\n\nWhat do the two hidden numbers on the coins add up to?"
-    (a1, b1), (a2, b2) = sols[0], sols[-1]
-    sol = (f"Try the hidden numbers: they can be {a1} and {b1}, or {a2} and {b2}. Either way they add up to "
-           f"{t}. Shortcut: {x} + {y} and the two hidden numbers use every side once, just like the other two "
-           f"results {mixed[0]} and {mixed[1]}. So {x + y} + ? = {mixed[0]} + {mixed[1]} = {mixed[0] + mixed[1]}, "
-           f"and ? = {t}.")
-    sums = {p + q for p, q in pairs(x, y, res)}
-    return Question(text=text, figure=figure(x, y), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, sums.pop() if len(sums) == 1 else None))
+                    check=value_check(choices, len(backs(x, y, res))))
