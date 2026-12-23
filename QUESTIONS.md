@@ -127,6 +127,21 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | 2020 Q23 | cutting keys, different pieces, splitting shapes | Cut where there is only one way (the end of the stem, a square that sticks out), then compare the pieces: a cut only works if no two pieces are the same figure, even turned round or flipped | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q23.pdf) |
 | 2020 Q24 | biggest result, letter calculations, place value | Find how much each letter counts (its place value in every place it stands, minus if the number is taken away): the biggest digits go to the letters that add the most, the smallest to the ones that take away the most | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2020_q24.pdf) |
 
+## Canada Math Kangaroo 2021, Grade 5-6
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2021 Q2 | mixing paint, parts of a mixture, same colour | Work out how many parts white there are for each 1 part of colour: fewer white parts for each one means a darker mixture | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q02.pdf) |
+| 2021 Q6 | through the gate, sliding figures, row by row | A figure slides through a gate one row at a time and can move sideways in between: measure every row from its first to its last square, gaps too | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q06.pdf) |
+| 2021 Q8 | bouncing ball, holes in the corners, diagonal path | Draw the ball's way square by square along the diagonals; at every edge it turns and goes on along the other diagonal | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q08.pdf) |
+
+## Canada Math Kangaroo 2022, Grade 5-6
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2022 Q6 | joining number cards, smallest number, order of the cards | Look at the first digit of each card, not at how big its number is; if two cards start the same, try both orders and compare | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q06.pdf) |
+| 2022 Q14 | turned water tank, water depth, volume | The amount of water stays the same: compare the old base with the new base - how many times smaller the base gets, that many times deeper the water gets | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q14.pdf) |
+
 ## Canada Math Kangaroo 2023, Grade 5-6
 
 | Question | Keywords | What it practises | Preview |

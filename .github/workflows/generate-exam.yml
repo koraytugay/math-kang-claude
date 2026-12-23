@@ -73,6 +73,14 @@ on:
         description: 'International Kangaroo (IKMC) 2020, Ecolier Grade 3-4: touching regions, fence poles, meeting on stairs, secret number, crown tokens, stick squares, no two alike, cutting keys, biggest result'
         type: boolean
         default: false
+      canada_2021:
+        description: 'Canada Math Kangaroo 2021, Grade 5-6: mixing paint, through the gate, bouncing ball'
+        type: boolean
+        default: false
+      canada_2022:
+        description: 'Canada Math Kangaroo 2022, Grade 5-6: joining number cards, turned water tank'
+        type: boolean
+        default: false
       canada_2023:
         description: 'Canada Math Kangaroo 2023, Grade 5-6: cube net, spiral stairs, mirror clock, jumping round a ring, flipping a stack, rebuilding a tower, stakes on a track, coin sums, shop trades, missing group sum'
         type: boolean
@@ -138,6 +146,8 @@ jobs:
           if [ "${{ inputs.austria_2024 }}" = "true" ]; then SOURCES+=("set-01/2024"); fi
           if [ "${{ inputs.austria_2025 }}" = "true" ]; then SOURCES+=("set-01/2025"); fi
           if [ "${{ inputs.ikmc_2020 }}" = "true" ]; then SOURCES+=("set-02/2020"); fi
+          if [ "${{ inputs.canada_2021 }}" = "true" ]; then SOURCES+=("set-03/2021"); fi
+          if [ "${{ inputs.canada_2022 }}" = "true" ]; then SOURCES+=("set-03/2022"); fi
           if [ "${{ inputs.canada_2023 }}" = "true" ]; then SOURCES+=("set-03/2023"); fi
           # END contest-sources
 
