@@ -22,7 +22,7 @@ META = {
     "keywords": ["rectangle of squares", "square sides", "area"],
     "sticker": ("🔲", "Square stacker"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),
-    "version": 2,
+    "version": 3,
 }
 
 
@@ -73,53 +73,91 @@ def measure(sq):
     return w, h, len(c), edges
 
 
-def draw(sq, w, h, label=None):
+def draw(sq, w, h, label=None, side=None):
     scale = max(115 / max(w, h), 12)
     f = Fig(w, h, scale=scale)
     for x, y, s in sq:
         f.rect(x, y, s, s)
         if s == 1 and label:
             f.text(x + 0.5, y + 0.5, label, size=min(9, scale * 0.7))
+    if side:                            # a length: next to a side of a small square on the edge of the picture
+        for x, y, s in sq:
+            gone = [k for k, out in (("below", y == 0), ("above", y + s == h), ("left", x == 0), ("right", x + s == w)) if out]
+            if s == 1 and gone:
+                a, b = {"below": ((x, y), (x + 1, y)), "above": ((x, y + 1), (x + 1, y + 1)), "left": ((x, y), (x, y + 1)),
+                        "right": ((x + 1, y), (x + 1, y + 1))}[gone[0]]
+                f.side(a, b, side, gone[0])
+                break
     return f.drawing()
 
 
 def animate(sq, w, h, end, u=1, unit="", between=None):
-    """The squares come one by one, each as long as the squares it lies along. end: the last caption."""
-    sc = anim.Scene(w, h, scale=300 / max(w, h), margin=12)
+    """The squares come one by one, each as long as the squares it lies along. Every number stands next to a side (never
+    in the middle of a square, where it would look like an area). end: the last caption."""
+    scale = 300 / max(w, h)
+    sc = anim.Scene(w, h, scale=scale, margin=34)
     n = sum(s == 1 for _, _, s in sq)
     colour = ["#ffe27a", "#a9d2f5", "#b9e3b0", "#f7c6a3", "#d9c4ef"]
+    px = 1 / scale                                       # one pixel
+    thick, gap = 6 * px, 2 * px
     grown = []
-    for i, (x, y, s) in enumerate(sq):
-        if i < n:
-            sc.actor(f"q{i}", [anim.rect(0, 0, 1, 1, fill=colour[0])] + [anim.text(0.5, 0.5, u, min(16, 180 / max(w, h)))], x=x, y=y)
-            continue
+    for i, (x, y, s) in enumerate(sq[n:], n):
         old = sq[:i]
         x0, x1 = min(a for a, _, _ in old), max(a + t for a, _, t in old)
         y0, y1 = min(b for _, b, _ in old), max(b + t for _, b, t in old)
-        ox, oy, flat, key = ((x, y, False, "sx") if x >= x1 else (x + s, y, False, "sx") if x + s <= x0 else
-                             (x, y, True, "sy") if y >= y1 else (x, y + s, True, "sy"))
+        ox, oy, flat, key, out = ((x, y, False, "sx", 1) if x >= x1 else (x + s, y, False, "sx", -1) if x + s <= x0 else
+                                  (x, y, True, "sy", 1) if y >= y1 else (x, y + s, True, "sy", -1))
         near = sorted((a, t) if flat else (b, t) for a, b, t in old        # the squares along the shared side
                       if (oy in (b, b + t) if flat else ox in (a, a + t)))
         near = [(p, t) for p, t in near if (x <= p < x + s if flat else y <= p < y + s)]
         assert sum(t for _, t in near) == s
+        grown.append((i, key, s, near, ox, oy, flat, out))
+
+    def lengths(near, ox, oy, flat, out):
+        """The numbers next to the sides `near`, on the side `out` of the line."""
+        put = []
+        for p, t in near:
+            z = min(18, max(9, 0.8 * t * scale))
+            d = out * (z / 2 + 6 + (0 if flat or t * u < 10 else z / 4)) * px
+            put.append(anim.text(p + t / 2 if flat else ox + d, oy + d if flat else p + t / 2, t * u, z))
+        return put
+    for i, _, _, near, ox, oy, flat, out in grown:       # below the squares: the new square covers them
+        sc.actor(f"len{i}", lengths(near, ox, oy, flat, out), o=0)
+    for i in range(n):
+        sc.actor(f"q{i}", [anim.rect(0, 0, 1, 1, fill=colour[0])], x=sq[i][0], y=sq[i][1])
+    for i, key, s, near, ox, oy, flat, out in grown:
+        x, y, _ = sq[i]
+        far = (y - oy + (s if out > 0 else 0)) if flat else (x - ox + (s if out > 0 else 0))    # the side across
+        at, lo = far - out * 8 * px, 3 * px                                                     # an arrow along it
+        p0 = (x - ox if flat else y - oy)
+        turned = (lambda a, b: (a, b)) if flat else (lambda a, b: (b, a))
+        tips = [anim.poly([turned(p0 + e, at), turned(p0 + e + k * 8 * px, at + 4 * px), turned(p0 + e + k * 8 * px, at - 4 * px)],
+                          fill="#222", width=0) for e, k in ((lo, 1), (s - lo, -1))]
+        name = f"{s * u}{unit if s * scale > 85 else ''}"
+        d = out * (20 if flat else 14 + 5 * len(name)) * px
         sc.actor(f"q{i}", [anim.rect(x - ox, y - oy, s, s, fill=colour[(i - n + 1) % 5]),
-                           anim.text(x - ox + s / 2, y - oy + s / 2, s * u, 20)], x=ox, y=oy, **{key: 0})
-        grown.append((i, key, s, near, ox, oy, flat))
-    thick, gap = max(w, h) / 50, max(w, h) / 150
-    for i, _, _, near, ox, oy, flat in grown:
-        sc.actor(f"red{i}", [anim.poly(*[anim.bar((p + gap, oy), (p + t - gap, oy), thick) if flat else
-                                         anim.bar((ox, p + gap), (ox, p + t - gap), thick) for p, t in near],
-                                       fill="#d62828", width=0)], o=0)
-    sc.step("Start with the smallest squares, and count in small sides: each of them has a side of 1." if between else
-            f"Start with the smallest squares. Each has a side of {u}{unit}.")
+                           anim.poly(anim.bar(turned(p0 + lo, at), turned(p0 + s - lo, at), 1.4 * px), fill="#222", width=0)]
+                 + tips + [anim.text(*turned(p0 + s / 2, at - d + out * 6 * px if flat else at - d + out * 2 * px), name, 17)],
+                 x=ox, y=oy, **{key: 0})
+    red = lambda pieces: anim.poly(*pieces, fill="#d62828", width=0)                            # noqa: E731
+    for i, _, _, near, ox, oy, flat, _ in grown:
+        sc.actor(f"red{i}", [red([anim.bar((p + gap, oy), (p + t - gap, oy), thick) if flat else
+                                  anim.bar((ox, p + gap), (ox, p + t - gap), thick) for p, t in near])], o=0)
+    ends = lambda v: f"{v * u}"                                                                 # noqa: E731
+    sc.actor("whole", [red([anim.bar((0, h), (w, h), thick), anim.bar((0, 0), (0, h), thick)]),
+                       anim.text(w / 2, h + 18 * px, ends(w), 20), anim.text(-19 * px, h / 2, ends(h), 20)], o=0)
+    first = grown[0][0]
+    sc.step("Start with the smallest squares, and count in small sides: each of their sides is 1 long." if between else
+            f"Start with the smallest squares. Each of their sides is {u}{unit} long."
+            + ("" if unit else " (1 × 1 is area 1.)"), [anim.move([f"red{first}", f"len{first}"], o=1)])
     was = []
     for i, key, s, near, *_ in grown:
         sc.step(f"The next square is as long as the red sides together: {' + '.join(str(t * u) for _, t in near)} = {s * u}{unit}.",
-                [anim.move(f"red{i}", o=1)] + ([anim.move(was, o=0)] if was else []), [anim.move(f"q{i}", **{key: 1})])
+                [anim.move([f"red{i}", f"len{i}"], o=1)] + ([anim.move(was, o=0)] if was else []), [anim.move(f"q{i}", **{key: 1})])
         was = [f"red{i}"]
     if between:
         sc.step(between, [anim.move(was, o=0)])
-    sc.step(end, [anim.move(was, o=0)])
+    sc.step(end, [anim.move(was, o=0), anim.move("whole", o=1)])
     return sc.data
 
 
@@ -199,7 +237,7 @@ def perimeter(rng, harder):
                 ((2 * max(w, h) + min(w, h)) * u, "count the short side only once"),
                 ((2 * (w + h) - 2) * u, "forget the small squares when you add up a side")]
     choices, a = numeric_choices(ans, mistakes, rng, unit="cm", lo=1)
-    return Question(text=text, figure=draw(sq, w, h, f"{u}"), after_figure=ask, choices=choices,
+    return Question(text=text, figure=draw(sq, w, h, side=f"{u} cm"), after_figure=ask, choices=choices,
                     animation=animate(sq, w, h, f"The rectangle is {w * u} cm wide and {h * u} cm high. Once around it: {w * u} + "
                                       f"{h * u} + {w * u} + {h * u} = {ans} cm.", u, " cm"),
                     answer=a, solution=sol, check=value_check(choices, P * u))
@@ -222,7 +260,7 @@ def bigger_small_squares(rng, harder):
     mistakes = area_mistakes(sq, w, h, n, u) + [(w * h, "count every small square side as 1 cm"),
                                                  (w * h * u, "multiply by the small side only once")]
     choices, a = numeric_choices(ans, mistakes, rng, unit="cm²", lo=1)
-    return Question(text=text, figure=draw(sq, w, h, f"{u}"), after_figure=ask, choices=choices,
+    return Question(text=text, figure=draw(sq, w, h, side=f"{u} cm"), after_figure=ask, choices=choices,
                     animation=animate(sq, w, h, f"The rectangle is {w * u} cm wide and {h * u} cm high. Its area is {w * u} × "
                                       f"{h * u} = {ans} cm².", u, " cm"),
                     answer=a, solution=sol, check=value_check(choices, A * u * u))
