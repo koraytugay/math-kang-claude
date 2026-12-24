@@ -330,7 +330,7 @@ function renderQuestion() {
 
 // ------------------------------------------------------------------ hint
 // The variant's key idea: the method, never the answer. "Give me a hint" shows it under the options; so does the
-// first click on Skip, which then becomes "Skip anyway". An answer after a hint is saved with hinted = true.
+// first click on Skip (and plays the example animation, if there is one), which then becomes "Skip anyway". An answer after a hint is saved with hinted = true.
 const SKIP_TEXT = $("skip").textContent;
 let hinted = false, hintedAt = 0;
 const hintOf = (q) => q.key_idea || index.generators.find((g) => g.key === q.gen)?.skill || "";
@@ -410,7 +410,11 @@ let skipping = false;
 async function skip() {
     const q = session[pos];
     if (!$("feedback").hidden || skipping) return;
-    if ($("hint").hidden && hintOf(q)) return showHint();
+    if ($("hint").hidden && hintOf(q)) {
+        showHint();
+        if ($("animation").hidden) playExample();            // already watching it: do not start again
+        return;
+    }
     if (Date.now() - hintedAt < 800) return;                 // a double click is not "skip anyway"
     skipping = true;
     $("skip").disabled = true;
@@ -651,6 +655,12 @@ function playAnimation(q, title) {
     animation = Animate.mount($("animation-box"), q.animation);
     $("animation").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+/** Before answering ("Animate one like this", first click on Skip). It is a hint: saved with hinted = true. */
+function playExample() {
+    if (!$("feedback").hidden || !example) return;
+    hinted = true;
+    playAnimation(example, EXAMPLE_TITLE);
+}
 
 // ------------------------------------------------------------------ teaching page
 const teachPages = new Map();
@@ -690,12 +700,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("teach")
 
 // ------------------------------------------------------------------ start
 $("teach-btn").onclick = openTeach;
-// Before answering it is a hint: the answer is saved with hinted = true.
-$("example-btn").onclick = () => {
-    if (!$("feedback").hidden || !example) return;
-    hinted = true;
-    playAnimation(example, EXAMPLE_TITLE);
-};
+$("example-btn").onclick = playExample;
 $("next").onclick = next;
 $("skip").onclick = skip;
 $("check").onclick = check;
