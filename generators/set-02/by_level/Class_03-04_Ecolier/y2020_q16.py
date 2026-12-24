@@ -17,7 +17,7 @@ side), and forgetting that all 4 sides must be the same.
 All the sticks of a combination are used, as in the contest (that is how "with which combination" reads).
 Answer checks try every way to put the sticks into four sides.
 """
-from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, text_choices, value_check, variant
 
 META = {
     "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q16",
@@ -27,7 +27,7 @@ META = {
     "keywords": ["stick squares", "four equal sides", "sticks that fit"],
     "sticker": ("🥢", "Stick squarer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Farid", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -161,8 +161,111 @@ def which_square(rng, a, b, diff, trap=True, smax=7, lmax=6):
             f"\n\nWith which of the combinations below can {name} make a square using all the sticks, "
             f"without breaking or overlapping them?")
     sol = (explain(a, b, *good) + ". The others: " + "; ".join(explain(a, b, *c) for c in bad) + ".")
-    return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=diff,
+    scene = animate_sets(a, b, _worth_testing(a, b, good, bad))
+    return Question(animation=scene, text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=diff,
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+SHORT, LONG, LEFT = "#f0a850", "#5a94e0", "#e0402f"
+
+
+def _pack(sticks, side):
+    """Fill 4 sides as well as possible, long sticks first: [(stick, side number or None, place on the side)]."""
+    whole = square_sides(sticks)
+    if whole:
+        out = [(k, i, sum(sd[:n])) for i, sd in enumerate(whole) for n, k in enumerate(sd)]
+        return sorted(out, key=lambda o: -o[0])
+    used, out = [0] * 4, []
+    for k in sorted(sticks, reverse=True):
+        i = next((i for i in range(4) if used[i] + k <= side), None)
+        out.append((k, i, used[i] if i is not None else 0))
+        if i is not None:
+            used[i] += k
+    return out
+
+
+def animate_sets(a, b, sets, more=None):
+    """Test one set of sticks after the other: the total first, then put the sticks along the sides of a square.
+    sets: [(short, long)]; more: (short, long) sticks there are at the start (then each set has more short ones)."""
+    side_of = lambda c: (c[0] * a + c[1] * b) / 4                                                                        # noqa: E731
+    big = max(side_of(c) for c in sets)
+    heap = max(b, 0.9 * big)
+    scale = min(60, 440 / (big + heap + 2.2))
+    gap, thick = 13 / scale, 8 / scale
+
+    def lay(sticks):
+        """Rows of sticks, side by side: the middle of every stick."""
+        spots, x, row_ = [], 0, 0
+        for k in sticks:
+            if x and x + k > heap + 0.01:
+                x, row_ = 0, row_ + 1
+            spots.append((x + k / 2, row_))
+            x += k
+        return spots, row_ + 1
+    high = max([big + 2 * gap] + [lay(sorted(bag(a, b, *c), reverse=True))[1] * gap for c in sets])
+    x0, y0 = gap, (high - big) / 2
+    sc = anim.Scene(big + heap + 2.2, high, scale=scale, margin=12)
+    before = None
+    if more:
+        first = sorted(bag(a, b, *more), reverse=True)
+        before = [sc.actor(f"m{i}", [anim.rect(-k / 2 + 0.06 * a, -thick / 2, k - 0.12 * a, thick, fill=LONG if k == b else SHORT, width=1)],
+                           x=big + 2.2 + x, y=high - gap / 2 - y * gap) for i, (k, (x, y)) in enumerate(zip(first, lay(first)[0]))]
+        sc.step(f"There are {words(*more)} sticks: {more[0] * a + more[1] * b} cm in all. Add short sticks until the total can be shared by 4 sides.")
+    packs = []
+    for n, c in enumerate(sets):
+        sticks = sorted(bag(a, b, *c), reverse=True)
+        total = sum(sticks)
+        spots, _ = lay(sticks)
+        for i, k in enumerate(sticks):
+            sc.actor(f"s{n}_{i}", [anim.rect(-k / 2 + 0.06 * a, -thick / 2, k - 0.12 * a, thick, fill=LONG if k == b else SHORT, width=1)],
+                     x=big + 2.2 + spots[i][0], y=high - gap / 2 - spots[i][1] * gap, o=0)
+        packs.append(_pack(sticks, total // 4) if total % 4 == 0 else [])
+    for n, c in enumerate(sets):
+        total, names = sum(bag(a, b, *c)), [f"s{n}_{i}" for i in range(sum(c))]
+        S = total // 4
+        off = (big - S) / 2
+        show_ = [anim.move(names, o=1)] + ([anim.move(before, o=0)] if before else [])
+        both = " + ".join([f"{c[0]} × {a}"] * bool(c[0]) + [f"{c[1]} × {b}"] * bool(c[1]))
+        if more:
+            say = f"With {c[0] - more[0]} more short ones: {both} = {total} cm."
+        else:
+            say = f"{'Test a set' if n == 0 else 'The next set'}: {words(*c)}. {both} = {total} cm."
+        before = names
+        if total % 4:
+            sc.step(say + f" You cannot share {total} cm into 4 equal sides. No square!", show_)
+            continue
+        sc.step(say + f" {total} ÷ 4 = {S}, so every side must be {S} cm.", show_)
+        moves = {}
+        for i, (k, s, at) in enumerate(packs[n]):
+            if s is None:
+                continue
+            mid = at + k / 2
+            x, y, r = [(off + mid, off, 0), (off + S, off + mid, 90), (off + S - mid, off + S, 0), (off, off + S - mid, 90)][s]
+            moves.setdefault(s, []).append(anim.move(f"s{n}_{i}", x=x0 + x, y=y0 + y, r=r))
+        rest = [f"s{n}_{i}" for i, o in enumerate(packs[n]) if o[1] is None]
+        phases = [moves[s] for s in sorted(moves)]
+        if not rest:
+            sc.step(f"Now fill the sides: {sides_text(square_sides(bag(a, b, *c)))}. All the sticks fit. It is a square!", *phases)
+        elif b > S:
+            sc.step(f"But a long stick ({b} cm) is longer than a side! The red sticks do not fit. No square!", *phases, [anim.move(rest, f=LEFT)])
+        else:
+            sc.step(f"But the sticks do not fill {S} cm sides exactly: some are always left over (red). No square!", *phases, [anim.move(rest, f=LEFT)])
+    if more:
+        sc.step(f"So the smallest number of short sticks to add is {sets[-1][0] - more[0]}.")
+    sc.ending(f"{a} {b} {sets[-1]}")
+    return sc.data
+
+
+def _worth_testing(a, b, good, bad):
+    """One set whose total is wrong, one whose sticks do not fit, then the good one."""
+    off = [c for c in bad if sum(bag(a, b, *c)) % 4][:1]
+    trap = [c for c in bad if sum(bag(a, b, *c)) % 4 == 0][:1]
+    return off + trap + [good]
+
+
+def _tries(a, b, s, l, need):
+    return [(s + x, l) for x in range(1, need + 1) if ((s + x) * a + l * b) % 4 == 0]
 
 
 @variant(difficulty=1, rungs=("aligned", "harder"),
@@ -196,7 +299,8 @@ def _only_total(rng, a, b):
             f"without breaking or overlapping them?")
     sol = (explain(a, b, *g) + ". The other totals cannot be shared into 4 equal sides: "
            + ", ".join(f"{sum(bag(a, b, *c))} cm" for c in bad) + ".")
-    return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
+    scene = animate_sets(a, b, _worth_testing(a, b, g, bad))
+    return Question(animation=scene, text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is not None)
 
 
@@ -226,7 +330,8 @@ def cannot_make(rng, harder):
             f"\n\nWith which of the combinations below can {name} <b>not</b> make a square using all the sticks, "
             f"without breaking or overlapping them?")
     sol = (explain(a, b, *bad) + ". All the others work: " + "; ".join(explain(a, b, *c) for c in goods) + ".")
-    return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
+    scene = animate_sets(a, b, [goods[0], bad])
+    return Question(animation=scene, text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=lambda i: square_sides(bag(a, b, *combo_of[choices[i]])) is None)
 
 
@@ -262,5 +367,6 @@ def how_many_more(rng, harder):
 
     def smallest():   # brute force: try 1, 2, 3, ... more short sticks
         return next(x for x in range(1, 30) if square_sides(bag(a, b, s + x, l)))
-    return Question(text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
+    scene = animate_sets(a, b, _tries(a, b, s, l, need), more=(s, l))
+    return Question(animation=scene, text=text, figure=stick_pic(a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=value_check(choices, smallest()))

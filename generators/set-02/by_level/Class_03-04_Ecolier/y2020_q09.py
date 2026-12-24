@@ -23,7 +23,7 @@ grid of points, each one belongs to the top oval it is in), then try every colou
 """
 import math
 
-from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, text_choices, value_check, variant
 from reportlab.graphics.shapes import Ellipse
 from reportlab.lib import colors
 
@@ -35,7 +35,7 @@ META = {
     "keywords": ["touching regions", "three colours", "forced colours"],
     "sticker": ("🧅", "Onion peeler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Cindy", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -218,6 +218,107 @@ def red_mistakes(n, red):
             (1, "think the outer ring is the only red region")]
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+PAINT = ["#f0776a", "#86b5f0", "#ffe27a"]
+
+
+def _which(idx):
+    """'1st, 4th and 7th' for regions 0, 3, 6."""
+    w = [ORD[i] for i in idx]
+    return ", ".join(w[:-1]) + " and " + w[-1] if len(w) > 1 else w[0]
+
+
+def _region_actors(sc, shapes, dx=1.0, dy=1.0):
+    for j, (cx, cy, a, b) in enumerate(shapes):
+        pts = [(a * math.cos(2 * math.pi * t / 60), b * math.sin(2 * math.pi * t / 60)) for t in range(60)]
+        sc.actor(f"r{j}", [anim.poly(pts, fill="#ffffff", width=1.4)], x=dx + cx, y=dy + cy)
+
+
+def _colour_steps(sc, cols, order, start):
+    """Colour the regions one after the other, saying why each colour is forced."""
+    paint = lambda j: [anim.move(f"r{order[j]}", f=PAINT[cols[order[j]]])]                                            # noqa: E731
+    name = lambda j: COLOURS[cols[order[j]]]                                                                           # noqa: E731
+    n = len(order)
+    sc.step(start, paint(0))
+    sc.step(f"The region next to it touches the red one, so it has another colour. Say {name(1)}.", paint(1))
+    sc.step(f"The next one touches red and {name(1)}. Only {name(2)} is left.", paint(2))
+    if n > 3:
+        sc.step(f"The next one touches {name(1)} and {name(2)}. So it must be red again!", paint(3))
+    if n > 4:
+        sc.step("Go on like this. Every region touches the two before it, so the three colours come again and again.",
+                *[paint(j) for j in range(4, n)])
+
+
+def animate_ovals(shapes, inward=True, not_red=False):
+    n = len(shapes)
+    sc = anim.Scene(2, 2, scale=135, margin=8)
+    _region_actors(sc, shapes)
+    order = list(range(n)) if inward else list(range(n))[::-1]
+    cols = pattern_colours(n, 1) if inward else pattern_colours(n, 1)[::-1]
+    _colour_steps(sc, cols, order, "The outer ring is red. Go inwards from there, region by region." if inward else
+                  "The oval in the middle is red. Go outwards from there, region by region.")
+    reds = [i for i in range(n) if i % 3 == 0]
+    sc.step(f"Counted from the {'outside' if inward else 'middle'}, the {_which(reds)} regions are red: {len(reds)} regions."
+            + (f" There are {n} regions, so {n} - {len(reds)} = {n - len(reds)} are not red." if not_red else ""))
+    return sc.data
+
+
+def animate_target(shapes):
+    n = len(shapes)
+    sc = anim.Scene(2, 2, scale=120, margin=8)
+    _region_actors(sc, shapes)
+    paint = lambda j: [anim.move(f"r{j}", f=PAINT[j % 2])]                                                              # noqa: E731
+    sc.step("The outer ring is red.", paint(0))
+    sc.step("The next ring touches it, so it must be blue.", paint(1))
+    sc.step("The next one touches only the blue ring and the ring inside it. So it is red again.", paint(2))
+    if n > 3:
+        sc.step("Go on inwards: red, blue, red, blue, ... The colours take turns.", *[paint(j) for j in range(3, n)])
+    red = (n + 1) // 2
+    sc.step(f"There are {n} regions, with the circle in the middle. {red} of them are red.")
+    return sc.data
+
+
+def animate_wheel(n, p, pc, ask):
+    sc = anim.Scene(2, 2, scale=125, margin=8)
+    sc.actor("ring", [anim.poly(anim.disc(0, 0, 1, 60), width=1.6)], x=1, y=1)
+    for i in range(n):
+        a0 = wheel_offset(n) + i * 360 / n
+        arc = [math.radians(a0 + 360 / n * t / 10) for t in range(11)]
+        pts = [(WHEEL_R2 * math.cos(a), WHEEL_R2 * math.sin(a)) for a in arc] + [(WHEEL_R1 * math.cos(a), WHEEL_R1 * math.sin(a)) for a in arc[::-1]]
+        sc.actor(f"p{i}", [anim.poly(pts)] + ([anim.text(*wheel_spot(n, i), "P", 17)] if i == p else []), x=1, y=1)
+    sc.actor("mid", [anim.poly(anim.disc(0, 0, WHEEL_R1, 40))], x=1, y=1)
+    sc.step(f"The outer ring is red, and one piece of the wheel is {COLOURS[pc]}.", [anim.move("ring", f=PAINT[0]), anim.move(f"p{p}", f=PAINT[pc])])
+    sc.step(f"The next piece touches the red ring and the {COLOURS[pc]} piece. So it must be {COLOURS[3 - pc]}.", [anim.move(f"p{(p + 1) % n}", f=PAINT[3 - pc])])
+    sc.step("Go on around the wheel. Every piece touches the red ring, so the pieces are blue and yellow and take turns.",
+            *[[anim.move(f"p{(p + t) % n}", f=PAINT[pc if t % 2 == 0 else 3 - pc])] for t in range(2, n)])
+    sc.step("The circle in the middle touches blue and yellow pieces. So it is red!", [anim.move("mid", f=PAINT[0])])
+    sc.step("Red: the outer ring and the middle. That is 2 regions." if ask == RED else
+            f"The wheel has {n} pieces, and half of them are {COLOURS[ask]}: {n // 2} regions.")
+    return sc.data
+
+
+def animate_bigger(shapes, k):
+    """Colour the small picture, then write the regions of the big one in columns of three."""
+    n, m = k + 1, len(shapes)
+    across = -(-n // 3)
+    cell = 0.42
+    sc = anim.Scene(2, 2 + 0.25 + 3 * cell, scale=125, margin=8)
+    if across * cell > 2:
+        cell = 2 / across
+    _region_actors(sc, shapes, dy=3 * 0.42 + 0.25 + 1)
+    for i in range(n):
+        sc.actor(f"n{i}", [anim.poly(anim.disc(0, 0, cell * 0.44)), anim.text(0, 0, i + 1, 15)],
+                 x=1 - across * cell / 2 + (i // 3 + 0.5) * cell, y=3 * 0.42 - (i % 3 + 0.5) * 0.42 * min(1, cell / 0.42 + 0.1), o=0)
+    cols = pattern_colours(n, 1)
+    _colour_steps(sc, cols[:m], list(range(m)), "First the small picture. The outer ring is red. Go inwards from there.")
+    sc.step(f"The big pattern has {k} ovals and the outer ring: {n} regions. Number them from the outside in, three in each column.",
+            [anim.move([f"n{i}" for i in range(n)], o=1)])
+    sc.step("The colours come again after every three regions.", *[[anim.move(f"n{i}", f=PAINT[cols[i]]) for i in range(n) if i % 3 == c] for c in range(3)])
+    red = len(range(0, n, 3))
+    sc.step(f"Red are regions 1, 4, 7, ... That is the first one in every column: {red} red regions.")
+    return sc.data
+
+
 # ------------------------------------------------------------------ questions
 @variant(difficulty=1, rungs=("aligned", "harder"),
          key_idea="Start at the coloured region and go round region by region: a region touching two different colours has only one colour left.")
@@ -232,6 +333,7 @@ def how_many_red(rng, harder):
     which = f"the {', '.join(ORD[r - 1] for r in reds[:-1])} and {ORD[reds[-1] - 1]} regions from the outside are red"
     spot0 = [((0, label_spot(shapes, 0)[1]), RED)]
     fig = figure(shapes, {0: "red"}, max_px=160)
+    scene = animate_ovals(shapes, not_red=harder)
     if harder:
         choices, ai = numeric_choices(n - red, [(red, "count the red regions instead"),
                                                 (n - red - 1, "forget one of the regions"),
@@ -240,14 +342,14 @@ def how_many_red(rng, harder):
         text = (intro(name) + f" {name} colours the outer ring of the pattern red."
                 f"\n\nHow many regions does {name} <b>not</b> colour red?")
         sol = why(n) + f" The picture has {n} regions and {which}: {red} red, so {n} - {red} = {n - red} are not red."
-        return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
+        return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
                         check=forced_check(choices, shapes, None, spot0,
                                            count=lambda c: sum(v != RED for v in c.values())))
     choices, ai = numeric_choices(red, red_mistakes(n, red), rng, lo=1)
     text = (intro(name) + f" {name} colours the outer ring of the pattern red."
             f"\n\nHow many regions does {name} colour red?")
     sol = why(n) + f" The picture has {n} regions, so {which}: {red} regions."
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=1,
                     check=forced_check(choices, shapes, RED, spot0))
 
 
@@ -276,7 +378,8 @@ def from_the_middle(rng, harder):
            f"blue, yellow, red, ... Counting from the middle, the {inner} regions are red "
            f"{'(the outer ring too)' if 0 in reds else '(the outer ring is not)'}: {red} regions.")
     mid = shapes[-1][:2]
-    return Question(text=text, figure=figure(shapes, {k: "red"}, max_px=160), choices=choices, answer=ai,
+    scene = animate_ovals(shapes, inward=False)
+    return Question(animation=scene, text=text, figure=figure(shapes, {k: "red"}, max_px=160), choices=choices, answer=ai,
                     solution=sol, difficulty=1, check=forced_check(choices, shapes, RED, [(mid, RED)]))
 
 
@@ -296,7 +399,8 @@ def two_colours_target(rng, harder):
     sol = (f"Each ring touches only the ring outside it and the ring inside it, so the colours take turns: red, blue, "
            f"red, blue, ... from the outside in. There are {n} regions (the middle circle too), so {red} are red.")
     spot0 = (0, (-1 + shapes[1][3] * -1) / 2)
-    return Question(text=text, figure=figure(shapes, max_px=170 if n >= 8 else 135), choices=choices, answer=ai, solution=sol,
+    scene = animate_target(shapes)
+    return Question(animation=scene, text=text, figure=figure(shapes, max_px=170 if n >= 8 else 135), choices=choices, answer=ai, solution=sol,
                     difficulty=1, check=forced_check(choices, shapes, RED, [(spot0, RED)], k=2))
 
 
@@ -339,7 +443,8 @@ def which_is_red(rng, harder):
     def check(i):
         r = top_shape(shapes, *spot_of[choices[i]])
         return all(c[r] == RED for c in lazy())
-    return Question(text=text, figure=figure(shapes, {**lab, 0: "red"}, max_px=200), choices=choices, answer=ai,
+    scene = animate_ovals(shapes)
+    return Question(animation=scene, text=text, figure=figure(shapes, {**lab, 0: "red"}, max_px=200), choices=choices, answer=ai,
                     solution=sol,
                     difficulty=2, check=check)
 
@@ -418,7 +523,8 @@ def wheel(rng, harder):
     def where(x, y):
         return wheel_region(n, x, y)
     fixed = [((0, -(1 + WHEEL_R2) / 2), RED), (wheel_spot(n, p), pc)]
-    return Question(text=text, figure=wheel_pic(n, {p: "P"}), choices=choices, answer=ai, solution=sol,
+    scene = animate_wheel(n, p, pc, ask)
+    return Question(animation=scene, text=text, figure=wheel_pic(n, {p: "P"}), choices=choices, answer=ai, solution=sol,
                     difficulty=2, check=forced_check(choices, None, ask, fixed, n=n + 2, where=where))
 
 
@@ -450,5 +556,6 @@ def bigger_pattern(rng, harder):
         cs = counts_of(all_colourings(n, chain_edges(n), {0: RED}), RED)
         return cs.pop() if small_ok and len(cs) == 1 else None
     lazy = Lazy(solve)
-    return Question(text=text, figure=figure(shapes, max_px=130), choices=choices, answer=ai, solution=sol,
+    scene = animate_bigger(shapes, k)
+    return Question(animation=scene, text=text, figure=figure(shapes, max_px=130), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=lambda i: lazy() is not None and value_check(choices, lazy())(i))

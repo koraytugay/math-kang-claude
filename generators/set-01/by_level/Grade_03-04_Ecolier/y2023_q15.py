@@ -16,7 +16,9 @@ without a triangle.
 """
 import math
 
-from kangaroo import Question, numeric_choices, text_choices, value_check, variant, warmup
+from itertools import combinations
+
+from kangaroo import Question, anim, numeric_choices, text_choices, value_check, variant, warmup
 from kangaroo.choices import Choices
 from kangaroo.pictures import node_graph
 from kangaroo.solve import colourings, min_colours
@@ -28,7 +30,7 @@ META = {
     "topics": ["logic", "spatial", "counting"],
     "keywords": ["colouring circles", "fewest colours", "neighbours different"],
     "sticker": ("🎨", "Colour wizard"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 COLOURS = ["red", "blue", "yellow"]
@@ -148,6 +150,174 @@ def _mistakes(n, edges, k):
     return m
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+PAINT = ["#f0776a", "#86b5f0", "#ffe27a", "#9ad79a"]
+CWORDS = ["red", "blue", "yellow", "green"]
+
+
+def _board(pos, edges, marks=None):
+    """The circles and the lines as actors: c0, c1, ... and l0, l1, ..."""
+    x0, y0 = min(p[0] for p in pos), min(p[1] for p in pos)
+    w, h = max(p[0] for p in pos) - x0, max(p[1] for p in pos) - y0
+    near = min(math.dist(p, q) for i, p in enumerate(pos) for q in pos[:i])
+    r = min(0.3, near * 0.36)
+    sc = anim.Scene(w + 2 * r, h + 2 * r, scale=min(80, 400 / (w + 2 * r), 300 / (h + 2 * r)), margin=10)
+    at = [(x - x0 + r, y - y0 + r) for x, y in pos]
+    for i, (a, b) in enumerate(edges):
+        sc.actor(f"l{i}", [anim.poly(anim.bar(at[a], at[b], 2 / sc.scale), fill="#444", width=0)])
+    for v, (x, y) in enumerate(at):
+        sc.actor(f"c{v}", [anim.poly(anim.disc(0, 0, r)), *([anim.text(0, 0, marks[v], 18)] if v in (marks or {}) else [])], x=x, y=y)
+    return sc
+
+
+def _joined(n, edges):
+    nb = {v: set() for v in range(n)}
+    for a, b in edges:
+        nb[a].add(b)
+        nb[b].add(a)
+    return nb
+
+
+def _around(n, edges, start, skip=()):
+    """Walk once around a ring from `start`."""
+    nb, way = _joined(n, edges), [start]
+    while True:
+        go = sorted(v for v in nb[way[-1]] if v not in way and v not in skip)
+        if not go:
+            return way
+        way.append(go[0])
+
+
+def animate_fewest(pos, edges, k, one="circle", many="circles", colour="colour"):
+    """Colour step by step with the fewest colours; first the reason why fewer do not work."""
+    n, nb = len(pos), _joined(len(pos), edges)
+    sc = _board(pos, edges)
+    paint = lambda v, c: anim.move(f"c{v}", f=PAINT[c])                                                                  # noqa: E731
+    head = "" if colour == "colour" else f"Every colour stands for one {colour}. "
+    clique = next((c for size in (4, 3) for c in combinations(range(n), size) if all(b in nb[a] for a, b in combinations(c, 2))), ())
+    fixed = {}
+    if k == 2:
+        left, level, c = set(range(n)), [], 0
+        while left:
+            now = sorted(left & set().union(*[nb[v] for v in level])) if level else [min(left)]
+            if not now:
+                now = [min(left)]
+            if not level:
+                sc.step(head + f"Start anywhere: this {one} is red.", [paint(now[0], 0)])
+            elif c == 1:
+                sc.step(f"All the {many} joined to it must be different: blue.", [paint(v, 1) for v in now])
+            elif c == 2:
+                rest = [[paint(v, 0) for v in now]]
+            else:
+                rest.append([paint(v, c % 2) for v in now])
+            left -= set(now)
+            level, c = now, c + 1
+        if c > 2:
+            sc.step("Go on like this and take turns: red next to blue, blue next to red.", *rest)
+        sc.step(f"No line joins two {many} of the same colour. So 2 {colour}s are enough.")
+        return sc.data
+    hub = next((v for v in range(n) if len(nb[v]) == n - 1), None)
+    if len(clique) < k:                                                  # a ring with an odd number of circles
+        skip = ()
+        if k == 4:
+            sc.step(head + f"The {one} in the middle is joined to all the others. Nobody else can have its {colour} (yellow).", [paint(hub, 2)])
+            skip = (hub,)
+        way = _around(n, edges, 0, skip)
+        sc.step(("Now go" if k == 4 else head + "Go") + " around the ring and take turns: red, blue, red, blue, ...", *[[paint(v, i % 2)] for i, v in enumerate(way[:-1])])
+        sc.step(f"The last {one} is joined to a red one and a blue one. It needs a new {colour}!", [paint(way[-1], 3 if k == 4 else 2)])
+        sc.step(f"With an odd number of {many} in the ring, taking turns does not work out. So {k} {colour}s are needed.")
+        return sc.data
+    fixed = {v: c for c, v in enumerate(clique)}
+    sc.step(head + f"Look at these {k} {many}: they are all joined to each other. So they need {k} different {colour}s.", *[[paint(v, c)] for v, c in fixed.items()])
+    col = next(colourings(n, edges, k, fixed))
+    order, done = [], set(clique)
+    while len(done) < n:
+        v = max((v for v in range(n) if v not in done), key=lambda v: (len(nb[v] & done), -v))
+        order.append(v)
+        done.add(v)
+    if order:
+        sc.step(f"Now the others, one by one. Each {one} gets a {colour} that is not joined to it yet.", *[[paint(v, col[v])] for v in order])
+    sc.step(f"It works: {k} {colour}s are enough, and fewer are not.")
+    return sc.data
+
+
+def _follow(nb, col):
+    """Circles whose colour is forced, one after the other: [(circle, colour)], and a circle with no colour left."""
+    col, out = dict(col), []
+    while True:
+        new = None
+        for v in nb:
+            if v not in col:
+                free = {0, 1, 2} - {col[u] for u in nb[v] if u in col}
+                if not free:
+                    return out, v
+                if len(free) == 1 and new is None:
+                    new = (v, free.pop())
+        if new is None:
+            return out, None
+        out.append(new)
+        col[new[0]] = new[1]
+
+
+def animate_which(pos, edges, fixed, q, right):
+    n, nb = len(pos), _joined(len(pos), edges)
+    sc = _board(pos, edges, {q: "?"})
+    paint = lambda v, c: anim.move(f"c{v}", f=PAINT[c])                                                                  # noqa: E731
+    sc.step("These circles are already coloured. We look for the colour of the circle with the question mark.", [paint(v, c) for v, c in fixed.items()])
+    chain, _ = _follow(nb, fixed)
+    if q in [v for v, _ in chain]:
+        col = dict(fixed)
+        chain = chain[:[v for v, _ in chain].index(q) + 1]
+        need = {q}                                                       # only the circles that lead to it
+        for v, c in reversed(chain):
+            if v in need:
+                before = {**fixed, **dict(chain[:[u for u, _ in chain].index(v)])}
+                for other in {0, 1, 2} - {c}:
+                    need.add(next((u for u in sorted(nb[v]) if before.get(u) == other and u in fixed), None) or
+                             next(u for u in sorted(nb[v]) if before.get(u) == other))
+        for v, c in chain:
+            if v in need:
+                a, b = sorted({0, 1, 2} - {c})
+                sc.step(f"{'The circle with the question mark' if v == q else 'This circle'} is joined to {CWORDS[a]} and to {CWORDS[b]}. Only {CWORDS[c]} is left.", [paint(v, c)])
+                col[v] = c
+        sc.ending(f"{right} {len(chain)} {sorted(fixed.items())}")
+        return sc.data
+    for c in range(3):
+        if c == right:
+            continue
+        near = next((u for u in nb[q] if fixed.get(u) == c), None)
+        if near is not None:
+            sc.step(f"Could it be {CWORDS[c]}? No, it is joined to a {CWORDS[c]} circle.")
+            continue
+        more, stuck = _follow(nb, {**fixed, q: c})
+        ways = [[paint(q, c)]] + [[paint(v, k)] for v, k in more]
+        sc.step(f"Could it be {CWORDS[c]}? Try it, and colour the circles that have only one colour left.", *ways)
+        clean = [anim.move([f"c{v}" for v in range(n) if v not in fixed], f="#ffffff")]
+        if stuck is not None:
+            sc.step("This circle (grey) is joined to all three colours. Nothing is left for it! So that was wrong.", [anim.move(f"c{stuck}", f="#999999")], ms=900)
+        else:
+            sc.step("However you go on, two joined circles get the same colour. So that was wrong.")
+        sc.step("Take the colours away again.", clean)
+    sc.step(f"Only {CWORDS[right]} is left for the question mark.", [paint(q, right)])
+    return sc.data
+
+
+def animate_take_away(pos, edges, a, b, key):
+    """Two rings that share circle 0."""
+    n = len(pos)
+    sc = _board(pos, edges)
+    paint = lambda v, c: anim.move(f"c{v}", f=PAINT[c])                                                                  # noqa: E731
+    rings = ([0, *range(1, a)], [0, *range(a, n)])
+    for i, way in enumerate(rings):
+        sc.step(f"{'Colour one ring with two colours' if i == 0 else 'Now the other ring'}: red, blue, red, ... The last circle (grey) is joined to both colours. It does not work!",
+                *[[paint(v, t % 2)] for t, v in enumerate(way[:-1])], [anim.move(f"c{way[-1]}", f="#999999")])
+    sc.step("Both rings have an odd number of circles, so both must be broken. Only one circle is in both rings: take it away!",
+            [anim.move(["c0"] + [f"l{i}" for i, e in enumerate(edges) if 0 in e], o=0)])
+    sc.step("Now there are no rings any more. Red and blue can take turns.", *[[paint(way[t], (t + 1) % 2) for way in rings if t < len(way)] for t in range(1, max(a, b))])
+    sc.ending(f"{a} {b} {key}")
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Look for circles that are all joined to each other: they need different colours; then colour step by step to show that is enough.")
@@ -169,7 +339,8 @@ def fewest_colours(rng, harder):
         sol = (f"There is no triangle, but the ring has an odd number of circles: two colours taking turns "
                f"do not fit around it. {k} colours are enough.")
     choices, ai = numeric_choices(k, _mistakes(n, edges, k), rng, lo=1, order="asc")
-    return Question(text=text, figure=node_graph(pos, edges, max_px=95 if n < 7 else 110), choices=choices,
+    scene = animate_fewest(pos, edges, k)
+    return Question(animation=scene, text=text, figure=node_graph(pos, edges, max_px=95 if n < 7 else 110), choices=choices,
                     answer=ai, solution=sol, check=value_check(choices, min_colours(n, edges)))
 
 
@@ -200,7 +371,8 @@ def zoo_cages(rng, harder):
         else:
             mistakes.append(x)
     choices, ai = numeric_choices(k, mistakes, rng, lo=1, order="asc", unit=("cage", "cages"))
-    return Question(text=text, figure=node_graph(pos, edges, labels=labels, max_px=95 if n < 7 else 110),
+    scene = animate_fewest(pos, edges, k, "animal", "animals", "cage")
+    return Question(animation=scene, text=text, figure=node_graph(pos, edges, labels=labels, max_px=95 if n < 7 else 110),
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, min_colours(n, edges)))
 
 
@@ -224,7 +396,8 @@ def hand_in_hand(rng, harder):
                 else (3, "think a ring always needs 3 colours"),
                 (n, "give every child a different colour"), (n // 2, "count the pairs of children"), 4]
     choices, ai = numeric_choices(k, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=node_graph(pos, edges, max_px=100), choices=choices, answer=ai,
+    scene = animate_fewest(pos, edges, k, "child", "children", "colour")
+    return Question(animation=scene, text=text, figure=node_graph(pos, edges, max_px=100), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, min_colours(n, edges)))
 
 
@@ -303,7 +476,8 @@ def which_colour(rng, harder):
             a, b = o.split(", ")[0].split(" or ")
             return allowed == {a, b}
         return allowed == {o}
-    return Question(text=text, figure=node_graph(pos, edges, labels=labels, max_px=100 if n < 7 else 115),
+    scene = animate_which(pos, edges, fixed, q, c[q])
+    return Question(animation=scene, text=text, figure=node_graph(pos, edges, labels=labels, max_px=100 if n < 7 else 115),
                     choices=choices, answer=ai, solution=sol, check=check)
 
 
@@ -371,7 +545,8 @@ def take_one_away(rng, harder):
         idx = {u: j for j, u in enumerate(rest)}
         E = [(idx[x], idx[y]) for x, y in edges if v not in (x, y)]
         return next(colourings(n - 1, E, 2), None) is not None
-    return Question(text=text, figure=node_graph(pos, edges, labels=labels, max_px=130),
+    scene = animate_take_away(pos, edges, a, b, opts.index(0))
+    return Question(animation=scene, text=text, figure=node_graph(pos, edges, labels=labels, max_px=130),
                     choices=choices, answer=opts.index(0), solution=sol, check=check)
 
 

@@ -14,13 +14,14 @@ neighbours can run across the "start" - and recognising the same bracelet after 
 turned. Pictures with the right number of each shape are traps: the removed stones
 must also have been next to each other.
 """
+import math
 from collections import Counter
 from itertools import combinations
 
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant, warmup
 from kangaroo.figures import row
 
 META = {
@@ -29,7 +30,7 @@ META = {
     "topics": ["patterns", "spatial", "logic"],
     "keywords": ["bracelet", "loops and neighbours"],
     "sticker": ("📿", "Bracelet maker"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 SHAPES = "CST"
@@ -188,10 +189,172 @@ def _remove_question(rng, n_range, need: Counter, how: str, name: str):
         text = (f"The picture shows a bracelet with {legend_text()}. {name} removes {how}. "
                 f"Which bracelet can {name} get?")
         choices = Choices(["".join(canon(o)) for o in opts], {i: why[canon(o)] for i, o in enumerate(opts) if i != ai})
-        return Question(text=text, figure=bracelet(seq, 105), choices=choices,
+        scene = animate_remove(seq, need, j)
+        return Question(animation=scene, text=text, figure=bracelet(seq, 105), choices=choices,
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,
                         check=lambda i: can_make(seq, opts[i], need))
     raise RuntimeError("no bracelet found")
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+GREY = {"C": "#262626", "S": "#ffffff", "T": "#a6a6a6"}
+
+
+class Ring:
+    """A bracelet: stones that can glow, go away, close the gap and turn. The first stone is at the top, then clockwise."""
+
+    def __init__(self, sc, seq, cx, cy, name="", R=1.0, h=None):
+        self.sc, self.seq, self.c, self.R, self.name, n = sc, list(seq), (cx, cy), R, name, len(seq)
+        h = h or min(0.17, 0.6 * math.pi / n) * R
+        sc.actor(name + "ring", [anim.poly(anim.disc(cx, cy, R, 60), fill="none", width=1.2)])
+        self.start = {i: -360 * i / n for i in range(n)}                 # where every stone is, in degrees from the top
+        for i in range(n):
+            x, y = self.at(self.start[i])
+            sc.actor(f"{name}g{i}", [anim.poly(anim.disc(0, 0, h * 1.75), fill="#ffc266", width=0)], x=x, y=y, o=0)
+        for i, kind in enumerate(seq):
+            x, y = self.at(self.start[i])
+            pts = {"C": anim.disc(0, 0, h), "S": [(-h * 0.9, -h * 0.9), (h * 0.9, -h * 0.9), (h * 0.9, h * 0.9), (-h * 0.9, h * 0.9)],
+                   "T": [(-h * 1.05, -h * 0.8), (h * 1.05, -h * 0.8), (0, h)]}[kind]
+            sc.actor(f"{name}s{i}", [anim.poly(pts, fill=GREY[kind], width=1.1)], x=x, y=y)
+
+    def at(self, deg):
+        a = math.radians(90 + deg)
+        return self.c[0] + self.R * math.cos(a), self.c[1] + self.R * math.sin(a)
+
+    def glow(self, idx, colour="#ffc266"):
+        """Only these stones glow."""
+        off = [f"{self.name}g{i}" for i in range(len(self.seq)) if i not in idx]
+        return [anim.move([f"{self.name}g{i}" for i in idx], f=colour, o=1)] * bool(idx) + [anim.move(off, o=0)] * bool(off)
+
+    def sweep(self, m, windows=None):
+        n = len(self.seq)
+        return [self.glow([(j + t) % n for t in range(m)]) for j in (windows if windows is not None else range(n))]
+
+    def out(self, idx):
+        return [anim.move([f"{self.name}{k}{i}" for i in idx for k in "sg"], o=0)]
+
+    def to(self, places):
+        """Slide stones along the ring: {stone: degrees}, in small steps."""
+        parts = 3
+        out = []
+        for p in range(1, parts + 1):
+            moves = []
+            for i, deg in places.items():
+                x, y = self.at(self.start[i] + (deg - self.start[i]) * p / parts)
+                moves.append(anim.move([f"{self.name}s{i}", f"{self.name}g{i}"], x=x, y=y))
+            out.append(moves)
+        self.start.update(places)
+        return out
+
+
+def _need_words(need):
+    parts = [f"{NUMBER[k]} {NAME[s] if k == 1 else PLURAL[s]}" for s, k in need.items()]
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+NUMBER = {1: "one", 2: "two", 3: "three", 4: "four"}
+
+
+def _close(ring, keep):
+    """The kept stones slide together until they are evenly spread."""
+    first = keep[0]
+    return ring.to({i: ring.start[first] - 360 * t / len(keep) - (360 if ring.start[first] - 360 * t / len(keep) - ring.start[i] > 180 else 0)
+                    for t, i in enumerate(keep)})
+
+
+def animate_remove(seq, need, j=None, bad=None):
+    """Look at every group of neighbours, then take the group at j away; or (bad) see that a picture is impossible."""
+    n, m = len(seq), sum(need.values())
+    sc = anim.Scene(2.7, 2.7, scale=110, margin=6)
+    ring = Ring(sc, seq, 1.35, 1.35)
+    good = [k for k in range(n) if Counter(window(seq, k, m)) == need]
+    what = _need_words(need)
+    sc.step(f"We look for {NUMBER[m]} stones side by side: {what}. Look at every group, all the way round, also across the top.", *ring.sweep(m), ms=420)
+    group = lambda k: [(k + t) % n for t in range(m)]                                                                    # noqa: E731
+    if bad is None:
+        if len(good) > 1:
+            sc.step(f"{len(good)} groups are right. Each one leaves another bracelet, so you may have to try them all.", *[ring.glow(group(k), "#8fd694") for k in good], ms=1100)
+        sc.step("This group is right (green): take it away.", ring.glow(group(j), "#8fd694"), ring.out(group(j)))
+        keep = [(j + m + t) % n for t in range(n - m)]
+        sc.step("Close the gap. The other stones stay in the same order. Now compare with the pictures: they can be turned.", *_close(ring, keep))
+        sc.ending(canon(remove_run(seq, j, m)))
+        return sc.data
+    sc.step(f"There are {len(good)} right groups (green). Taking one of them away gives a picture that is possible.", *[ring.glow(group(k), "#8fd694") for k in good], ms=1100)
+    sc.step("But for one picture you must take away these stones (red). They are the right shapes, but they are not all side by side!", ring.glow(bad, "#f0776a"))
+    keep = [i for i in range(n) if i not in bad]
+    sc.step("So this bracelet is not possible.", ring.out(bad), *_close(ring, keep))
+    sc.ending(canon(remove_at(seq, set(bad))))
+    return sc.data
+
+
+def _not_neighbours(seq, need, target):
+    """Three stones (not side by side) that leave the impossible bracelet."""
+    return next(list(pos) for pos in combinations(range(len(seq)), sum(need.values()))
+                if Counter(seq[i] for i in pos) == need and canon(remove_at(seq, set(pos))) == canon(target))
+
+
+def animate_same(seq, shown, wrong):
+    """Turn the bracelet to the right picture, then show what is wrong in another one."""
+    n = len(seq)
+    sc = anim.Scene(2.7, 2.7, scale=110, margin=6)
+    ring = Ring(sc, seq, 1.35, 1.35)
+    pair = [i for i in range(n) if seq[i] == seq[(i + 1) % n]]
+    k = pair[0] if pair else 0
+    marks = [k, (k + 1) % n]
+    sc.step(("Find a special place, like these two equal stones side by side." if pair else "Choose a place to start, like these two stones.")
+            + " Read the stones in order from there.", ring.glow(marks))
+    r = next(r for r in range(n) if tuple(seq[r:] + seq[:r]) == tuple(shown))
+    deg = 360 * r / n if r <= n / 2 else 360 * r / n - 360
+    ring.start = {i: d + (0 if d > -180 else 360) for i, d in ring.start.items()}
+    sc.step("Turn the bracelet. Every stone moves, but the order around it stays the same.", *ring.to({i: d + deg for i, d in ring.start.items()}))
+    i, i2 = next((i, (i + d) % n) for d in (1, 2) for i in range(n)
+                 if [shown[(i + d) % n] if q == i else shown[i] if q == (i + d) % n else shown[q] for q in range(n)] == list(wrong))
+    a, b = (i + r) % n, (i2 + r) % n
+    sc.step("In a wrong picture two stones have swapped places (red). Then the order is different: that is another bracelet.",
+            ring.glow([a, b], "#f0776a"), *ring.to({a: ring.start[a] + _short(ring.start[b] - ring.start[a]), b: ring.start[b] - _short(ring.start[b] - ring.start[a])}))
+    sc.ending(tuple(shown))
+    return sc.data
+
+
+def _short(d):
+    return (d + 180) % 360 - 180
+
+
+def animate_before_after(seq, after):
+    """Count every shape before and after."""
+    sc = anim.Scene(5.6, 2.7, scale=80, margin=6)
+    left, right = Ring(sc, seq, 1.35, 1.35, "a"), Ring(sc, after, 4.25, 1.35, "b")
+    sc.step("On the left the bracelet before, on the right the bracelet after. Count every shape in both.")
+    gone = []
+    for s in SHAPES:
+        i1, i2 = [i for i, k in enumerate(seq) if k == s], [i for i, k in enumerate(after) if k == s]
+        d = len(i1) - len(i2)
+        sc.step(f"{PLURAL[s].capitalize()}: {len(i1)} before, {len(i2)} after. " + (f"So {NUMBER[d]} {'is' if d == 1 else 'are'} gone." if d else "None is gone."), left.glow(i1) + right.glow(i2))
+        if d:
+            gone.append(f"{NUMBER[d]} {NAME[s] if d == 1 else PLURAL[s]}")
+    sc.step(f"Taken away: {', '.join(gone[:-1]) + ' and ' + gone[-1] if len(gone) > 1 else gone[0]}.", left.glow([]) + right.glow([]))
+    return sc.data
+
+
+def animate_count(seq):
+    """Mark the middle stone of every good group with a number inside the ring."""
+    n = len(seq)
+    sc = anim.Scene(2.7, 2.7, scale=115, margin=6)
+    ring = Ring(sc, seq, 1.35, 1.35)
+    good = [j for j in range(n) if len(set(window(seq, j, 3))) == 3]
+    for t, j in enumerate(good):
+        a = math.radians(90 - 360 * (j + 1) / n)
+        sc.actor(f"n{j}", [anim.poly(anim.disc(0, 0, 0.12), fill="#8fd694", width=1), anim.text(0, 0, t + 1, 15)],
+                 x=1.35 + 0.62 * math.cos(a), y=1.35 + 0.62 * math.sin(a), o=0)
+
+    def look(js):
+        return [ph for j in js for ph in [ring.glow([(j + t) % n for t in range(3)]) + ([anim.move(f"n{j}", o=1)] if j in good else [])]]
+    straight = [j for j in good if j < n - 2]
+    sc.step("Look at three stones side by side. Do they have three different shapes? Then write a number next to the middle one.", *look([0]))
+    sc.step(f"Go on around, always one stone further. Up to the last stone that makes {len(straight)}.", *look(range(1, n - 2)), ms=500)
+    sc.step(f"But a bracelet has no end! Two more groups go across the top. {len(good) - len(straight)} of them {'is' if len(good) - len(straight) == 1 else 'are'} right too.", *look([n - 2, n - 1]), ms=1200)
+    sc.step(f"So there are {len(good)} places.", ring.glow([]))
+    return sc.data
 
 
 @variant(difficulty=1,
@@ -247,7 +410,8 @@ def same_bracelet(rng, harder):
         sol = (f"Pick a special spot (for example a pair of equal stones) and read the stones in order from "
                f"there, going around. Only {'ABCDE'[ai]} has all {n} stones in the same order; in the others "
                f"two stones have swapped places.")
-        return Question(text=text, figure=bracelet(seq, 100),
+        scene = animate_same(seq, ans, next(o for o in opts if o != ans))
+        return Question(animation=scene, text=text, figure=bracelet(seq, 100),
                         choices=Choices(["".join(canon(o)) for o in opts],
                                         {i: "miss that two stones have swapped places" for i in range(5) if i != ai}),
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,
@@ -288,7 +452,8 @@ def which_removed(rng, harder):
     def mixed(g):
         extra, missing = Counter(g) - Counter(right), Counter(right) - Counter(g)
         return f"count a {NAME[min(missing)]} as a {NAME[min(extra)]}"
-    return Question(text=text, figure=fig, choices=Choices(["".join(o) for o in opts], {i: mixed(o) for i, o in enumerate(opts) if o != right}),
+    scene = animate_before_after(seq, after)
+    return Question(animation=scene, text=text, figure=fig, choices=Choices(["".join(o) for o in opts], {i: mixed(o) for i, o in enumerate(opts) if o != right}),
                     choice_figures=[strip(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: can_make(seq, after, Counter(opts[i])))
 
@@ -318,7 +483,8 @@ def count_places(rng, harder):
     runs = {frozenset(((s + t) % n) for t in range(3)) for s in range(n)}
     value = sum(1 for pos in combinations(range(n), 3)
                 if frozenset(pos) in runs and {seq[i] for i in pos} == set(SHAPES))
-    return Question(text=text, figure=bracelet(seq, 110), choices=choices, answer=ai, solution=sol,
+    scene = animate_count(seq)
+    return Question(animation=scene, text=text, figure=bracelet(seq, 110), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
@@ -355,7 +521,8 @@ def cannot_make(rng, harder):
                 f"stones, one of each shape. Which bracelet can {name} <b>not</b> get?")
         sol = (f"Find all groups of 3 neighbours with one stone of each shape (also across the top) and "
                f"take each one away. {'ABCDE'[ai]} has the right stones, but they were not next to each other.")
-        return Question(text=text, figure=bracelet(seq, 105),
+        scene = animate_remove(seq, need, bad=_not_neighbours(seq, need, bad))
+        return Question(animation=scene, text=text, figure=bracelet(seq, 105),
                         choices=Choices(["".join(canon(o)) for o in opts],
                                         {i: "miss which three neighbours give this bracelet" for i in range(5) if i != ai}),
                         choice_figures=[bracelet(o, 70) for o in opts], answer=ai, solution=sol,

@@ -25,7 +25,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices
 from kangaroo.figures import row
 
@@ -37,7 +37,7 @@ META = {
     "keywords": ["crown tokens", "matching sides", "turning tokens"],
     "sticker": ("🔷", "Token turner"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Amelie", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -238,8 +238,68 @@ def crown_question(rng, t, placed, dist, diff):
     sol = solution(p, t, "")
     sols = solve(t, turns, {})
     got = {value(t, s[p["xj"]], p["xm"]) for s in sols}
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol.strip(), difficulty=diff,
+    scene = animate_crown(t, p)
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol.strip(), difficulty=diff,
                     check=lambda i: got == {i + 1})
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+TINT = {1: "#ffd2cc", 2: "#cfe3fb", 3: "#fff0b3", 4: "#cdeccb", 5: "#e6d4f5"}
+
+
+def animate_crown(t, p, known=None):
+    """Put the tokens in one after the other, from the nearest one that is known to the one with the X.
+    known: the side with the only number written (no token is placed yet)."""
+    big = HOLE + R_IN + R_OUT
+    sc = anim.Scene(2 * big, 2 * big, scale=58, margin=8)
+    turns, near, xj, xm = p["turns_all"], p["near"], p["xj"], p["xm"]
+    step = 1 if (xj - near) % N <= N // 2 else -1
+    local = lambda j, m: [(x - token_centre(j)[0], y - token_centre(j)[1]) for x, y in triangle(j, m)]                 # noqa: E731
+
+    def numbers(j, m, s, size=17):
+        pts = local(j, m)
+        return anim.text(sum(q[0] for q in pts) / 3 * 1.05, sum(q[1] for q in pts) / 3 * 1.05, s, size)
+    for j in range(N):
+        cx, cy = token_centre(j)
+        marks = ([numbers(j, xm, "X")] if j == xj else []) + ([numbers(j, known, value(t, turns[j], known))] if known is not None and j == near else [])
+        sc.actor(f"e{j}", [anim.poly(local(j, m), width=0.7) for m in range(5)] + marks, x=big + cx, y=big + cy)
+    path = [near]
+    while path[-1] != xj:
+        path.append((path[-1] + step) % N)
+    placed = [j for j in p["group"] if known is None]
+    for j in dict.fromkeys(placed + path):
+        cx, cy = token_centre(j)
+        shapes = [s for m in range(5) for s in (anim.poly(local(j, m), fill=TINT[value(t, turns[j], m)], width=0.9), numbers(j, m, value(t, turns[j], m)))]
+        there = j in placed
+        sc.actor(f"t{j}", shapes, **(dict(x=big + cx, y=big + cy) if there else dict(x=big, y=big, o=0, r=144 * step)))
+
+    def side(name, j, m, colour):
+        a, b = local(j, m)[1:]
+        cx, cy = token_centre(j)
+        sc.actor(name, [anim.poly(anim.bar(a, b, 0.11), fill=colour, width=0)], x=big + cx, y=big + cy, o=0)
+    out, into = (4, 1) if step == 1 else (1, 4)
+    for i, j in enumerate(path[:-1]):
+        side(f"s{i}", j, out, "#e0402f")
+    a, b, c = local(xj, xm)
+    cx, cy = token_centre(xj)
+    sc.actor("x", [anim.poly(anim.bar(a, b, 0.09), anim.bar(b, c, 0.09), anim.bar(c, a, 0.09), fill="#1f7a33", width=0)], x=big + cx, y=big + cy, o=0)
+
+    def put(j):
+        cx, cy = token_centre(j)
+        return [[anim.move(f"t{j}", o=1)], [anim.move(f"t{j}", x=big + cx, y=big + cy, r=0)]]
+    if known is None:
+        sc.step("Start at the token that is nearest to the X. Go from token to token, towards the X.")
+    else:
+        sc.step(f"Only the {value(t, turns[near], known)} is written. It shows how the first token must be turned. Put it there.", *put(near))
+    for i, j in enumerate(path[1:]):
+        v = value(t, turns[j], into)
+        sc.step(f"The {'red' if i == 0 else 'next red'} side has a {v}. Turn a new token until its {v} is on that side too.",
+                [anim.move(f"s{i}", o=1)], *put(j), [anim.move(f"s{i}", o=1)])
+    last = f"Now read the number in the place of the X (green): it is {p['ans']}."
+    if len(path) == 6:
+        last += " This token, 5 places further, is turned just like the first one!"
+    sc.step(last, [anim.move("x", o=1)])
+    return sc.data
 
 
 # ------------------------------------------------------------------ questions
@@ -290,7 +350,8 @@ def one_number_known(rng, harder):
     sol = solution(p, t, f"The {kv} fixes how its token is turned, so every number on that token is known.")
     sols = solve(t, {}, {(kj, km): kv})
     got = {value(t, s[p["xj"]], p["xm"]) for s in sols}
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=3,
+    scene = animate_crown(t, p, known=km)
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=lambda i: got == {i + 1})
 
 
@@ -314,5 +375,6 @@ def five_apart(rng, harder):
     sol = solution(p, t, "")
     sols = solve(t, turns, {})
     got = {value(t, s[p["xj"]], p["xm"]) for s in sols}
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
+    scene = animate_crown(t, p)
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=lambda i: got == {i + 1})
