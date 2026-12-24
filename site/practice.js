@@ -241,6 +241,7 @@ async function start(p) {
     $("feedback").hidden = true;
     $("retry").hidden = true;
     $("hint").hidden = true;
+    $("hint-btn").hidden = true;
     $("skip-row").hidden = true;
     const mine = ++starting;                       // a later click on a profile wins
     try {
@@ -437,6 +438,7 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     const seconds = secondsSince(shownAt);
     $("retry").hidden = true;
     $("hint").hidden = true;
+    $("hint-btn").hidden = true;
     $("skip-row").hidden = true;          // the empty row's margin would double the gap above the feedback
     buttons.forEach((b, j) => {
         b.disabled = true;

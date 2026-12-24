@@ -24,6 +24,9 @@
         /* after a first wrong pick: the line that asks the question, to read once more */
         .mk-look { background: var(--kt-warning-soft); border-left: 5px solid var(--kt-warning); padding: 0.35em 0.7em; }
         .mk-look b { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+        /* green: asking for a hint is welcome */
+        #hint-btn { background: var(--kt-success); border-color: var(--kt-success); color: #fff; }
+        #hint-btn:hover { filter: brightness(1.1); }
         #play #hint { font-size: var(--kt-fs-md); }          /* a little quieter than the question */
         /* a sticker unlocked while practising: big, gold, bouncing in */
         .mk-sticker-pop { text-align: center; padding: var(--kt-space-8) var(--kt-space-6); border: 4px solid var(--kt-gold);
@@ -67,7 +70,7 @@
     <!-- a question -->
     <section id="play" hidden>
         <div class="kt-split kt-mb-3">
-            <div></div>
+            <div><button type="button" class="kt-btn kt-btn--lg" id="hint-btn" hidden>Give me a hint</button></div>
             <div class="kt-cluster">
                 <button type="button" class="kt-btn kt-btn--lg" id="quit">Stop</button>
             </div>
@@ -83,7 +86,6 @@
         <div class="kt-alert kt-alert--info kt-mt-4" id="hint" aria-live="polite" hidden></div>
         <div class="kt-cluster kt-mt-4" id="skip-row">
             <button type="button" class="kt-btn kt-btn--primary kt-btn--lg" id="check" disabled>Check my answer</button>
-            <button type="button" class="kt-btn kt-btn--lg kt-ml-auto" id="hint-btn">Give me a hint</button>
             <button type="button" class="kt-btn kt-btn--lg kt-ml-auto" id="skip">Skip - Study with Dad</button>
         </div>
 
