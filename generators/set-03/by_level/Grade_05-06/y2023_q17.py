@@ -21,7 +21,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 from kangaroo.figures import row
 
@@ -33,7 +33,7 @@ META = {
     "keywords": ["flipping a stack", "upside down", "fewest moves"],
     "sticker": ("🥏", "Stack flipper"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Goran", "Mia", "Leo", "Nina", "Sam", "Emma", "Ravi", "Zoe"]
@@ -188,6 +188,32 @@ def picture(stack, k_example):
                 draw_move(len(stack), k_example)], gap=22)
 
 
+def animate(stack, moves, thing="block", goal=True):
+    """The moves, one by one: lift the top k, turn them over together, put them back."""
+    n, h = len(stack), 0.8
+    W = width(n)
+    sc = anim.Scene(W, h * n + 2.6, scale=34)
+    row_y = lambda i: h * (n - 1 - i) + h / 2          # noqa: E731  (centre of place i from the top)
+    for i, size in enumerate(stack):
+        w = width(size)
+        grey = "#" + SHADES[size - 1].hexval()[2:]
+        sc.actor(f"b{size}", [anim.rect(-w / 2, -h / 2, w, h, fill=grey), anim.text(0, 0, size)], x=W / 2, y=row_y(i))
+    sc.step(f"Top to bottom: {', '.join(map(str, stack))}."
+            + (f" We want {', '.join(map(str, sorted(stack)))}." if goal else ""))
+    s, lift = tuple(stack), 1.3
+    for j, k in enumerate(moves, 1):
+        top = [f"b{size}" for size in s[:k]]
+        middle = (row_y(0) + row_y(k - 1)) / 2 + lift
+        s = flip(s, k)
+        place = "at the bottom of the stack" if k == n else f"in place {k} from the top"
+        sc.step(f"Move {j}: turn the top {k} over. {thing.capitalize()} {s[0]} comes to the top, and "
+                f"{thing} {s[k - 1]} is now {place}.",
+                [anim.move(top, by=(0, lift))], [anim.turn(top, (W / 2, middle))], [anim.move(top, by=(0, -lift))])
+    assert sc.data["steps"] and sorted(s) == sorted(stack)
+    sc.step(f"Now it is {', '.join(map(str, s))}: {WORDS[len(moves)]} {'move' if len(moves) == 1 else 'moves'}.")
+    return sc.data
+
+
 def rule(name, things="blocks"):
     return (f"In a single move, {name} can take some, or all, of the {things} from the top of the stack and place "
             f"them upside down on the stack (the picture on the right shows a move).")
@@ -221,7 +247,8 @@ def ask_moves(rng, harder, n, lo, hi, story, thing="block", pile="stack"):
     text = story(rng, s)
     sol = explain(s, pile)
     return Question(text=text, figure=picture(s, rng.randint(2, n - 1)), choices=choices, answer=ai,
-                    solution=sol, check=value_check(choices, smallest_moves(s)))
+                    solution=sol, check=value_check(choices, smallest_moves(s)),
+                    animation=animate(s, plan(s), thing))
 
 
 def blocks_story(rng, s):
@@ -295,7 +322,7 @@ def after_moves(rng, harder):
             t = [top[k - 1 - j] for j in range(k)] + t[k:]
         return order[i] == tuple(t)
     return Question(text=text, figure=fig, choices=choices, choice_figures=figs, answer=ai, solution=sol,
-                    check=chk)
+                    check=chk, animation=animate(s, (a, b), goal=False))
 
 
 @variant(difficulty=2,
@@ -340,4 +367,4 @@ def which_stack(rng, harder):
            + ". Each of the other stacks needs at least three moves.")
     return Question(text=text, figure=draw_move(n, n - 1), choices=choices,
                     choice_figures=[draw_stack(t, n=n) for t in order], answer=ai, solution=sol,
-                    check=lambda i: can_sort(order[i], 2))
+                    check=lambda i: can_sort(order[i], 2), animation=animate(right, plan(right)))

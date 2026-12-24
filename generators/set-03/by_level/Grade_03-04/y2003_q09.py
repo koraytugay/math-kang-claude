@@ -10,8 +10,8 @@ Core skill: the hidden inside of a box is a smaller box - one cube thinner on ea
 of the two ends, so every side length drops by 2 (not by 1). Children subtract 1,
 or count only what they see.
 """
-from kangaroo import Question, numeric_choices, value_check, variant
-from kangaroo.cubes import buried, draw_cubes, exposed_faces
+from kangaroo import Question, anim, numeric_choices, value_check, variant
+from kangaroo.cubes import DX, DY, buried, draw_cubes, exposed_faces
 from kangaroo.solve import only
 
 META = {
@@ -20,7 +20,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "hidden cubes inside"],
     "sticker": ("🎁", "Hidden cube hunter"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 NAMES = ["Chris", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -41,6 +41,66 @@ def _dims(rng, harder):
 
 def _pic(a, b, c):
     return draw_cubes(box(a, b, c), scale={5: 13, 6: 11}.get(max(a, b, c), 13 if max(a, b, c) < 5 else 9))
+
+
+def _slab(cells, tints):
+    """The cubes as anim shapes, drawn like draw_cubes (front, top and right faces; far rows first)."""
+    P = lambda x, y, z: (x + DX * y, z + DY * y)                                       # noqa: E731
+    out = []
+    for x, y, z in sorted(cells, key=lambda c: (-c[1], c[0], c[2])):
+        for gone, pts, tint in (
+                ((x + 1, y, z), [P(x + 1, y, z), P(x + 1, y + 1, z), P(x + 1, y + 1, z + 1), P(x + 1, y, z + 1)], 2),
+                ((x, y, z + 1), [P(x, y, z + 1), P(x + 1, y, z + 1), P(x + 1, y + 1, z + 1), P(x, y + 1, z + 1)], 1),
+                ((x, y - 1, z), [P(x, y, z), P(x + 1, y, z), P(x + 1, y, z + 1), P(x, y, z + 1)], 0)):
+            if gone not in cells:
+                out.append(anim.poly(pts, fill=tints[tint], width=1))
+    return out
+
+
+RED, BLUE = ("#f08a80", "#f7b3ab", "#cf6459"), ("#6fa8f0", "#a5caf8", "#4a80c8")
+
+
+def animate(a, b, c, layers=1, red=False):
+    """Take the red cubes off, side by side, until the blue box is left."""
+    sc = anim.Scene(a + DX * b, c + DY * b, scale=min(34, 330 / (max(a, c) + DX * b)), margin=44)
+    parts, order_front = [], []
+    lo, hi = (0, 0, 0), (a, b, c)
+    cells = lambda x0, x1, y0, y1, z0, z1: {(x, y, z) for x in range(x0, x1) for y in range(y0, y1)      # noqa: E731
+                                            for z in range(z0, z1)}
+    for n in range(layers):                                   # drawn first = furthest away
+        x0, y0, z0 = (v + n for v in lo)
+        x1, y1, z1 = (v - n for v in hi)
+        i0, i1, j0, j1 = y0 + 1, y1 - 1, z0 + 1, z1 - 1
+        parts += [(f"back{n}", cells(x0, x1, y1 - 1, y1, z0, z1)), (f"bottom{n}", cells(x0, x1, i0, i1, z0, z0 + 1)),
+                  (f"left{n}", cells(x0, x0 + 1, i0, i1, j0, j1))]
+        order_front = [(f"right{n}", cells(x1 - 1, x1, i0, i1, j0, j1)), (f"top{n}", cells(x0, x1, i0, i1, z1 - 1, z1)),
+                       (f"front{n}", cells(x0, x1, y0, y0 + 1, z0, z1))] + order_front
+    inside = cells(layers, a - layers, layers, b - layers, layers, c - layers)
+    for name, part in parts:
+        sc.actor(name, _slab(part, RED))
+    sc.actor("blue", _slab(inside, BLUE))
+    for name, part in order_front:
+        sc.actor(name, _slab(part, RED))
+    total, blue = a * b * c, len(inside)
+    assert sum(len(p) for _, p in parts + order_front) + blue == total
+    sc.step(f"The brick is {a} long, {b} deep and {c} tall, "
+            + ("with two layers of red cubes on every side" if layers == 2 else "red outside and blue inside")
+            + ". Let's take the red cubes off, side by side.")
+    for n in range(layers):
+        again = "The next red layer: the" if n else "The"
+        off = lambda name, dx, dy: anim.move(f"{name}{n}", by=(dx, dy), o=0)                  # noqa: E731, B023
+        sc.step(f"{again} front and the back come off. Deep: {b - 2 * n} − 2 = {b - 2 * n - 2}.",
+                [off("front", -1.2, -1)], [off("back", 1.2, 1)])
+        sc.step(f"The top and the bottom come off. Tall: {c - 2 * n} − 2 = {c - 2 * n - 2}.",
+                [off("top", 0, 1.3)], [off("bottom", 0, -1.3)])
+        sc.step(f"The left and the right come off. Long: {a - 2 * n} − 2 = {a - 2 * n - 2}.",
+                [off("left", -1.5, 0), off("right", 1.5, 0)])
+    k = 2 * layers
+    say = f"Only the blue cubes are left: {a - k} × {b - k} × {c - k} = {blue}."
+    if red:
+        say += f" All the cubes were {a} × {b} × {c} = {total}, so red: {total} − {blue} = {total - blue}."
+    sc.step(say)
+    return sc.data
 
 
 def _dims_text(a, b, c):
@@ -67,7 +127,7 @@ def blue_inside(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
-                    check=value_check(choices, buried(box(a, b, c))))
+                    check=value_check(choices, buried(box(a, b, c))), animation=animate(a, b, c))
 
 
 @variant(difficulty=1,
@@ -93,7 +153,8 @@ def red_outside(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
-                    check=value_check(choices, len(box(a, b, c)) - buried(box(a, b, c))))
+                    check=value_check(choices, len(box(a, b, c)) - buried(box(a, b, c))),
+                    animation=animate(a, b, c, red=True))
 
 
 @variant(difficulty=2,
@@ -180,4 +241,4 @@ def thick_wall(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     return Question(text=text, figure=_pic(a, b, c), after_figure=after,
                     choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, buried(box(a, b, c), 2)))
+                    check=value_check(choices, buried(box(a, b, c), 2)), animation=animate(a, b, c, layers=2))

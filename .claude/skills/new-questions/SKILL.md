@@ -47,6 +47,9 @@ because the practice website uses them:
   `Choices(labels, {i: "what you did"})`), worked out from the question's numbers, no filler numbers.
 - **Key idea** per variant: `@variant(difficulty=..., key_idea="...")`, one sentence to the child with the
   method (never the calculation or the answer); shown after a second wrong pick.
+- **Animation**, when something in the solution **moves or is built step by step** (fold, turn, slide, cut, take
+  apart, walk a path, meet, fill, mirror): `Question(animation=...)`, see "Animations" in CLAUDE.md. Not for number,
+  digit, date or pure logic questions, where it would only be text appearing. Say in the report which got one.
 - Keep the contest's wording when the "unclear" part is the trap the question teaches (do not add
   "different" to "How many common letters ...?").
 - No `teach()` page and no `@warmup`s: the kids don't use them (parent, 2026-11-16).
@@ -69,6 +72,9 @@ because the practice website uses them:
   `[i for i in range(5) if q.check(i)] == [q.answer]` for all, that every wrong option a variant means as a
   mistake has a label in `q.meta["mistakes"]`, and read ~2 samples per variant (text, options, answer,
   solution) for wording that can be read two ways, singular/plural, a/an, units.
+- Animations: `.venv/bin/python site/build.py && .venv/bin/python site/bank.py`, serve `_site/` locally and watch one
+  per animated variant to the end (use the Koray profile: the page saves to the real database). Every caption must
+  make sense without the question, and the last step must agree with the answer.
 - `.venv/bin/python check.py --catalog` (rewrites QUESTIONS.md and the exam form checkboxes in
   `.github/workflows/generate-exam.yml`); check the diff shows the new questions and a new contest checkbox
   when the exam is new.

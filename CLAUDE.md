@@ -86,6 +86,16 @@ Answer with this short list, in plain words:
      starting `"- "` is a bullet. Put rules/clues the kids must keep in mind (3+ facts) in a bulleted list after
      a lead sentence (never start the text with a bullet). The last question sentence is put on its own line
      automatically.
+   - **Animations** (website only, optional): `Question.animation = Scene(...).data` from `kangaroo/anim.py` (actors that
+     move, turn, fold and fade; one caption per step), played by `site/animate.js`. Add one when the solution moves or
+     is built step by step, not for number or logic questions. Make it from the question's parameters in a function
+     the variants share; examples: `y2023_q17` (turning), `y2007_q24` (folding), `y2003_q09` (taking apart), `y2023_q14` (hopping),
+     `y2026_q16` (recolouring), `y2021_q18` (two speeds), `y2021_q06` (moving along a way found by the checker's search),
+     `y2023_q04` (a cube net in 3D: `Scene.net`). When the last caption does not say the ending (a picture), call
+     `Scene.ending(key)`, so a question with the same ending is never used as the example. Before
+     answering, the site plays the animation of ANOTHER question of the skill ("Animate one like this", counts as a
+     hint), so captions must stand on their own, say what is being counted or looked for, and never name an option
+     ("design C": `validate()` fails it). After a right answer it plays the question's own.
    - Don't add a `teach()` page or `@warmup` questions to new generators: the kids don't use them (parent,
      2026-11-16). Older generators still have some; leave them unless asked.
 4. If several generators need the same machinery (e.g. balance scales, cube nets), put it in `kangaroo/` rather than copying it.

@@ -15,7 +15,7 @@ from reportlab.graphics.shapes import Polygon
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, value_check, variant
+from kangaroo import Fig, Question, anim, value_check, variant
 from kangaroo.figures import GREY, column, row
 
 META = {
@@ -24,7 +24,7 @@ META = {
     "topics": ["spatial", "geometry"],
     "keywords": ["paper folding", "fold and cut"],
     "sticker": ("❄️", "Snowflake cutter"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 Q = 4.0                     # the folded square is [0, Q] x [0, Q]; the paper is [-Q, Q] x [-Q, Q]
@@ -223,6 +223,77 @@ def folding_figure(cuts=None, labels=False):
     return row([fold_strip(), _arrow_pic(), folded_pic(cuts or [], labels=labels)], gap=2)
 
 
+def _paper_without(corner, kind, cut):
+    """The folded square with the cut taken out of its corner (walk round it, at that corner go along the cut)."""
+    cx, cy = CORNERS[corner]
+    paper = []
+    for p in ((0, 0), (Q, 0), (Q, Q), (0, Q)):
+        if p != (cx, cy):
+            paper.append(p)
+            continue
+        along_x, along_y = cut[1], cut[-1]
+        inner = [cut[2]] if kind == "square" else []
+        paper += ([along_y] + inner + [along_x]) if (cx == cy) else ([along_x] + inner + [along_y])
+    return paper
+
+
+LAYERS = {"a": (1, 1), "b": (-1, 1), "c": (1, -1), "d": (-1, -1)}      # where each layer ends: sx, sy
+
+
+def _folded_scene(corner, kind, s, margin=12):
+    """All four layers are the same drawing; unfolding a layer mirrors it (sx, sy: 1 -> -1)."""
+    cut = cut_shape(corner, kind, s)
+    paper = _paper_without(corner, kind, cut)
+    sc = anim.Scene(2 * Q, 2 * Q, scale=32, margin=margin)
+    for n in LAYERS:
+        sc.actor("p" + n, [anim.poly(paper, fill="#d1d1d1")], x=Q, y=Q)
+    for n in LAYERS:
+        sc.actor("c" + n, [anim.poly(cut, fill="#e0564a")], x=Q, y=Q)
+    return sc
+
+
+LOW, LEFT = [t + n for t in "pc" for n in "cd"], [t + n for t in "pc" for n in "bd"]
+
+
+def animate(corner, kind, s, end):
+    """Cut the folded square, then undo the folds: the bottom half back down, the left half back to the left."""
+    sc = _folded_scene(corner, kind, s)
+    sc.step("This is the small folded square. The red part is cut off, through all four layers.")
+    sc.step("Open the last fold: the bottom half comes down. The cut is mirrored over the fold.",
+            [anim.move(LOW, sy=-1)])
+    sc.step("Open the first fold: the left half goes back. Everything is mirrored once more.",
+            [anim.move(LEFT, sx=-1)])
+    sc.step(end, [anim.move(["c" + n for n in LAYERS], o=0)])
+    return sc.data
+
+
+def animate_pieces(corner, kind, s):
+    """Which red bits belong together? Open the red part with the paper, then pull the separate pieces apart."""
+    sc = _folded_scene(corner, kind, s, margin=44)
+    cut = cut_shape(corner, kind, s)
+    mx, my = sum(x for x, _ in cut) / len(cut), sum(y for _, y in cut) / len(cut)
+    groups = {}                         # layers whose red parts touch along a fold stay one piece
+    for n, (sx, sy) in LAYERS.items():
+        groups.setdefault((0 if corner in ("centre", "side_tb") else sx, 0 if corner in ("centre", "side_lr") else sy),
+                          []).append(n)
+    for i, (gx, gy) in enumerate(sorted(groups, key=lambda g: (-g[1], g[0])), 1):
+        sc.actor(f"n{i}", [anim.text(0, 0, i, size=26)], x=Q + gx * (mx + 0.9), y=Q + gy * (my + 0.9), o=0)
+    papers, reds = ["p" + n for n in LAYERS], ["c" + n for n in LAYERS]
+    sc.step("The paper is folded, so it is four layers thick. We cut off the red corner: the red part has four layers too.")
+    sc.step("How many separate red pieces fall on the table? Put the grey paper aside and watch only the red part.",
+            [anim.move(papers, o=0.2)])
+    sc.step("Open the last fold.", [anim.move(LOW, sy=-1)])
+    sc.step("Open the first fold.", [anim.move(LEFT, sx=-1)])
+    n = len(groups)
+    why = {1: "All four red layers meet at the folds, so they hang together: 1 piece.",
+           2: "Two red layers that meet at a fold hang together: 2 pieces.",
+           4: "The red layers do not meet at any fold, so nothing holds them together: 4 pieces."}[n]
+    sc.step(why, [anim.move(papers, o=0)] + [anim.move(["c" + m for m in ms], by=(0.9 * gx, 0.9 * gy))
+                                             for (gx, gy), ms in groups.items()],
+            [anim.move([f"n{i}" for i in range(1, n + 1)], o=1)])
+    return sc.data
+
+
 INTRO = ("A square piece of paper is folded in half, and in half again, so that it is a small square "
          "(see the picture: the dashed sides of the small square are the folds).")
 
@@ -320,7 +391,8 @@ def which_result(rng, harder):
     return Question(text=text, figure=folding_figure([cut]), after_figure=after,
                     choices=Choices([f"design {c}" for c in "ABCDE"], {i: w for i, w in enumerate(why) if i != k}), answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
-                    check=lambda i: holes(pics[i]) == cut_through_layers(cut))
+                    check=lambda i: holes(pics[i]) == cut_through_layers(cut),
+                    animation=animate(corner, kind, s, f"Take the red parts away: {WHAT[corner]}."))
 
 
 @variant(difficulty=2, rungs=("aligned", "aligned"),
@@ -346,7 +418,8 @@ def which_can(rng, harder):
     return Question(text=text, figure=fold_strip(), after_figure=after,
                     choices=Choices([f"design {c}" for c in "ABCDE"], {i: w for i, w in enumerate(whys) if i != k}), answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
-                    check=lambda i: can_make(pics[i]))
+                    check=lambda i: can_make(pics[i]),
+                    animation=animate(*spec, f"One cut gives {WHAT[spec[0]]}: the same left and right, and the same top and bottom."))
 
 
 @variant(difficulty=2, rungs=("easier", "easier"),
@@ -371,7 +444,8 @@ def count_pieces(rng, harder):
                                     "count four pieces for each of the four layers"]) if i != ["1", "2", "4", "8", "16"].index(str(ans))})
     return Question(text=text, figure=folding_figure([cut]), after_figure=after, choices=choices,
                     answer=choices.index(str(ans)), solution=sol,
-                    check=value_check(choices, pieces_cut_off(cut_through_layers(cut))))
+                    check=value_check(choices, pieces_cut_off(cut_through_layers(cut))),
+                    animation=animate_pieces(corner, kind, 1.5))
 
 
 @variant(difficulty=3, rungs=("harder", "harder"),
@@ -398,4 +472,5 @@ def which_corner(rng, harder):
     def check(i):
         return made_by == [choices[i][-1]] if i < 4 else not made_by
     return Question(text=text, figure=fig, after_figure=after, choices=choices,
-                    answer=choices.index(f"corner {names[corner]}"), solution=sol, check=check)
+                    answer=choices.index(f"corner {names[corner]}"), solution=sol, check=check,
+                    animation=animate(corner, kind, 1.5, f"Cutting corner {names[corner]} of the small square gives {WHAT[corner]}."))

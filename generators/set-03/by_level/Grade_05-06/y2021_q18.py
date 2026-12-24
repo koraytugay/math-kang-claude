@@ -19,7 +19,7 @@ from fractions import Fraction
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 
 META = {
@@ -29,7 +29,7 @@ META = {
     "keywords": ["trains meeting", "double track", "fast and slow"],
     "sticker": ("🚆", "Train planner"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 
@@ -125,6 +125,88 @@ def parts_text(n, tx, ty, who_x, who_y):
             f"so they meet in section {right} from X.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+LINE, UP, DOWN = 1.9, 1.0, -0.65                      # height of the track; the two go above and below it
+
+
+def _track_scene(n, right=None):
+    """X ... Y with numbered sections; the section where it ends is there already, but invisible."""
+    sc = anim.Scene(2 * n + 1.6, 3.6, scale=470 / (2 * n + 1.6), margin=8)
+    if right:
+        sc.actor("here", [anim.rect(_at(right - 1), LINE - 0.12, 2, 0.75, fill="#ffe27a", width=0)], o=0)
+    dot = lambda x: anim.rect(x - 0.07, LINE - 0.12, 0.14, 0.24, fill="#222")                 # noqa: E731
+    sc.actor("track", [anim.rect(_at(0), LINE - 0.03, 2 * n, 0.06, fill="#222", width=0)]
+             + [dot(_at(s)) for s in range(n + 1)]
+             + [anim.text(_at(s + 0.5), LINE + 0.35, s + 1, size=15) for s in range(n)]
+             + [anim.text(_at(0) - 0.5, LINE, "X", size=19), anim.text(_at(n) + 0.5, LINE, "Y", size=19)])
+    return sc
+
+
+def _at(sections):
+    """x of the point this many sections from X."""
+    return 0.8 + 2 * float(sections)
+
+
+def _rider(sc, name, face, sections, y, to_right):
+    """Emoji look to the left, so the one going right is mirrored."""
+    return sc.actor(name, [anim.text(0, 0, face, size=34, mirror=to_right)], x=_at(sections), y=LINE + y)
+
+
+def animate_meeting(n, tx, ty, who_x, who_y, faces):
+    """Both go at the same time, each at its own speed, until they meet. faces: (slow, fast)."""
+    k, m = max(tx, ty) // min(tx, ty), meet(n, tx, ty)
+    right, slow_x = int(m) + 1, tx > ty
+    sc = _track_scene(n, right)
+    part = Fraction(n, k + 1)
+    for i in range(k + 1):                            # the equal parts: 1 for the slow one, k for the fast one
+        mine = (i == 0) if slow_x else (i == k)
+        sc.actor(f"part{i}", [anim.rect(_at(i * part), 0.1, 2 * float(part), 0.35, fill="#9cc7f5" if mine else "#f4a09a")],
+                 o=0)
+    a = _rider(sc, "a", faces[0 if slow_x else 1], 0, UP, True)
+    b = _rider(sc, "b", faces[1 if slow_x else 0], n, DOWN, False)
+    slow, fast = (who_x, who_y) if slow_x else (who_y, who_x)
+    big = lambda s: s[0].upper() + s[1:]                                                      # noqa: E731
+    sc.step(f"{big(who_x)} needs {tx} minutes for the whole way, {who_y} needs {ty} minutes. "
+            f"So {fast} is {k} times as fast.")
+    sc.step(f"In the same time {slow} goes 1 part (blue) and {fast} goes {k} parts (red). "
+            f"So share the way into 1 + {k} = {k + 1} equal parts.",
+            [anim.move([f"part{i}" for i in range(k + 1)], o=1)])
+    sc.step("Now both start at the same time. Watch who gets farther!",
+            [anim.move(a, x=_at(m)), anim.move(b, x=_at(m))], ms=4500)
+    sc.step(f"They meet in section {right} from X.", [anim.move("here", o=1)])
+    return sc.data
+
+
+def animate_steps(n, a, b, k):
+    """Every 10 minutes both trains move on by whole sections."""
+    sc = _track_scene(n)
+    x, y = _rider(sc, "a", "🚂", 0, UP, True), _rider(sc, "b", "🚂", n, DOWN, False)
+    sc.step(f"The trains start at the same time. Between them there are {n} sections.")
+    for j in range(1, k + 1):
+        left = n - j * (a + b)
+        sc.step(f"After {10 * j} minutes: {a} + {b} = {a + b} sections closer. "
+                + (f"{left} sections are left between them." if left else "Nothing is left between them."),
+                [anim.move(x, x=_at(j * a)), anim.move(y, x=_at(n - j * b))])
+    sc.step(f"They meet after {10 * k} minutes.")
+    return sc.data
+
+
+def animate_one(n, per, done, t):
+    """One train: a mark with the minutes at the end of every section."""
+    sc = _track_scene(n, done + 1)
+    for s in range(1, done + 1):
+        sc.actor(f"t{s}", [anim.text(0, 0, per * s, size=17)], x=_at(s), y=LINE - 0.55, o=0)
+    train = _rider(sc, "a", "🚂", 0, UP, True)
+    sc.step(f"The whole trip takes {per * n} minutes and there are {n} sections: one section takes "
+            f"{per * n} ÷ {n} = {per} minutes.")
+    sc.step(f"After {per * done} minutes {done} {'section is' if done == 1 else 'sections are'} finished.",
+            *[[anim.move(train, x=_at(s)), anim.move(f"t{s}", o=1)] for s in range(1, done + 1)])
+    sc.step(f"{t} minutes is a bit more, so the train is already in the next section.",
+            [anim.move(train, x=_at(Fraction(t, per)))])
+    sc.step(f"After {t} minutes the train is in section {done + 1}.", [anim.move("here", o=1)])
+    return sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="First find how many minutes the train needs for one section, then count the sections.")
 def one_train(rng, harder):
@@ -153,7 +235,7 @@ def one_train(rng, harder):
         return (s - 1) * per < t < s * per
 
     return Question(text=text, figure=tracks(n, numbered=True), choices=Choices([f"section {s}" for s in opts], lab),
-                    answer=opts.index(right), solution=sol, check=check)
+                    answer=opts.index(right), solution=sol, check=check, animation=animate_one(n, per, done, t))
 
 
 @variant(difficulty=1, key_idea="Every 10 minutes both trains move: add the sections they go together.")
@@ -183,7 +265,7 @@ def sections_per_step(rng, harder):
     while x < y:
         t, x, y = t + 10, x + a, y - b
     return Question(text=text, figure=tracks(n), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, t if x == y else -1))
+                    check=value_check(choices, t if x == y else -1), animation=animate_steps(n, a, b, k))
 
 
 @variant(difficulty=2, key_idea="One train goes twice as far in the same time: share the track into 1 + 2 equal parts.")
@@ -201,6 +283,7 @@ def twice_as_fast(rng, harder):
                     choices=Choices([f"section {s}" for s in opts],
                                     section_labels(n, tx, ty, opts, "train", "trains")),
                     solution=parts_text(n, tx, ty, "train from X", "train from Y"),
+                    animation=animate_meeting(n, tx, ty, "the train from X", "the train from Y", "🚂🚂"),
                     check=lambda i: opts[i] == simulate(n, tx, ty))
 
 
@@ -222,6 +305,7 @@ def contest(rng, harder):
     return Question(text=text, figure=tracks(n, opts), answer=ai,
                     choices=Choices(list("ABCDE"), section_labels(n, tx, ty, opts, "train", "trains")),
                     solution=parts_text(n, tx, ty, "train from X", "train from Y") + f" That is picture {'ABCDE'[ai]}.",
+                    animation=animate_meeting(n, tx, ty, "the train from X", "the train from Y", "🚂🚂"),
                     check=lambda i: opts[i] == simulate(n, tx, ty))
 
 
@@ -242,4 +326,5 @@ def walker_cyclist(rng, harder):
     return Question(text=text, figure=tracks(n, numbered=True), answer=opts.index(right),
                     choices=Choices([f"section {s}" for s in opts],
                                     section_labels(n, tx, ty, opts, "one", "of them")),
-                    solution=sol, check=lambda i: opts[i] == simulate(n, tx, ty))
+                    solution=sol, check=lambda i: opts[i] == simulate(n, tx, ty),
+                    animation=animate_meeting(n, tx, ty, "Leo", "Ana", "🚶🚴"))

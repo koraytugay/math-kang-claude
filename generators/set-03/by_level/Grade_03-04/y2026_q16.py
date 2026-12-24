@@ -16,7 +16,7 @@ How it works: a fold of the part a..b matches i with a+b-i. The answer is built 
 pairs. The check folds the strip as a real object (squares that land on the same place), then tries every
 colouring (backtracking) and takes the one with the most colours.
 """
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2026 Q16",
@@ -26,7 +26,7 @@ META = {
     "keywords": ["folded strip", "matching squares", "colour groups"],
     "sticker": ("🎀", "Ribbon folder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 3,
+    "version": 4,
 }
 
 PEOPLE = ["Maya", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Ivy"]  # all "she" in the texts
@@ -164,6 +164,60 @@ def _colour_mistakes(n, cuts):
             (n, "give every square its own colour")]
 
 
+# ------------------------------------------------------------------ the animation (practice website)
+COLOURS = ["#f4a09a", "#9cc7f5", "#a9dba0", "#ffe08a", "#cdb2ee", "#ffc08a", "#9fe0dc", "#f5b5d8"]
+
+
+def animate(n, cuts, end, colours=True):
+    """Fold (the right half lands above the left half), colour what matches, open, cut, fold again."""
+    sc = anim.Scene(n, 3.6, scale=min(44, 460 / n))
+    low, row, up = 0.6, 1.85, 2.9                      # cut-off part, the strip, the folded half
+    s = [f"s{i}" for i in range(n + 1)]
+    for i in range(1, n + 1):
+        sc.actor(s[i], [anim.rect(-0.5, -0.5, 1, 1), anim.text(0, 0, i, size=17)], x=i - 0.5, y=row)
+    sc.step("Squares that land on each other must have the same colour. Let's fold and look."
+            if colours else "Let's fold the strip in half and see which squares land on each other.")
+    colour, start = {}, 1                              # square -> colour, after the folds so far
+    for t, (a, b) in enumerate(intervals(n, cuts)):
+        if t:
+            off = range(start, a)
+            sc.step(f"Cut off squares {start} {'and' if a - start == 2 else 'to'} {a - 1}. They keep their colours.",
+                    [anim.move([s[i] for i in off], by=(0, low - row))])
+            start = a
+        pairs = fold_pairs(a, b)
+        sc.step(f"Fold {'the strip' if t == 0 else 'the rest'} in half: {', '.join(f'{j} lands on {i}' for i, j in pairs)}.",
+                [anim.move(s[j], x=i - 0.5, y=up, sx=-1) for i, j in pairs])
+        if colours:
+            phases = []
+            for i, j in pairs:
+                if t == 0:
+                    colour[i] = colour[j] = COLOURS[len(phases)]
+                    phases.append([anim.move([s[i], s[j]], f=colour[i])])
+                elif colour[i] != colour[j]:           # the whole group of j joins the group of i
+                    old = colour[j]
+                    joined = [q for q in colour if colour[q] == old]
+                    for q in joined:
+                        colour[q] = colour[i]
+                    phases.append([anim.move([s[q] for q in joined], f=colour[i])])
+            sc.step("Each pair gets its own colour." if t == 0 else
+                    "Squares that meet must match, so their colours join: all the squares with one of the two colours change."
+                    if phases else "These squares have the same colour already.", *phases)
+        left = len(set(colour.values()))
+        sc.step("Open it again." + (f" {left} {'colour' if left == 1 else 'colours'} now." if colours else ""),
+                [anim.move(s[j], x=j - 0.5, y=row, sx=1) for _, j in pairs])
+    assert not colours or len(set(colour.values())) == len(groups(n, cuts))
+    if cuts:
+        sc.step(end, [anim.move([s[i] for i in range(1, start)], y=row)])
+    else:
+        sc.step(end)
+    return sc.data
+
+
+def _most(n, cuts):
+    c = len(groups(n, cuts))
+    return f"At most {c} {'colour' if c == 1 else 'colours'} on the {n} squares."
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Squares that land on each other must have the same colour: write down the pairs of every fold, join the pairs that share a square, and count the groups.")
@@ -178,7 +232,8 @@ def original(rng, harder):
     sol = _explain(n, cuts) + (f" Here {name} cut off squares 1 and 2 (the other end works the same way): "
                                f"at most {ans} colour{'s' if ans != 1 else ''}.")
     choices, ai = numeric_choices(ans, _colour_mistakes(n, cuts), rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, cuts, _most(n, cuts)), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_colours(n, cuts)))
 
 
@@ -197,7 +252,8 @@ def one_fold(rng, harder):
     mistakes = [(n, "give every square its own colour"), (n - 1, "forget that squares in a pair match"),
                 (ans + 1, "count one pair too many"), (ans - 1, "count one pair too few")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, [], _most(n, [])), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_colours(n, [])))
 
 
@@ -218,7 +274,8 @@ def which_square(rng, harder):
                 (n - k, "count from the wrong end"), (n + 2 - k, "count from the wrong end")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     pairs = _landing_pairs(n, [])
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, [], f"Square {k} and square {ans} land on each other. Every pair adds up to {n + 1}.", colours=False), choices=choices,
+                    answer=ai, solution=sol,
                     check=lambda i: tuple(sorted((k - 1, int(choices[i]) - 1))) in {tuple(sorted(p)) for p in pairs})
 
 
@@ -234,7 +291,8 @@ def short_strip(rng, harder):
             "still line up in the same colour.\n\nWhat is the greatest number of different colours the strip could have?")
     sol = _explain(n, cuts) + f" (Here {name} cut off squares 1 to {k}.) At most {ans} colour{'s' if ans != 1 else ''}."
     choices, ai = numeric_choices(ans, _colour_mistakes(n, cuts), rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, cuts, _most(n, cuts)), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_colours(n, cuts)))
 
 
@@ -249,7 +307,8 @@ def bigger_cut(rng, harder):
             "still line up in the same colour.\n\nWhat is the greatest number of different colours the strip could have?")
     sol = _explain(n, [k]) + f" (Here {name} cut off squares 1 to {k}.) At most {ans} colours."
     choices, ai = numeric_choices(ans, _colour_mistakes(n, [k]), rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, [k], _most(n, [k])), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_colours(n, [k])))
 
 
@@ -270,7 +329,8 @@ def same_as_first(rng, harder):
                 (len(groups(n, [k])), "give the number of colours instead"),
                 (n // 2, "think it is half of the strip")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, [k], f"The colour of square 1 is on {ans} squares: {', '.join(map(str, g))}."), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_with_first(n, [k])))
 
 
@@ -293,7 +353,8 @@ def two_cuts(rng, harder):
     sol = _explain(n, cuts) + f" (Here {name} cut from the left: squares 1 to {k1}, then {k1 + 1} to {k1 + k2}.)"
     choices, ai = numeric_choices(ans, _colour_mistakes(n, cuts)
                                   + [(len(groups(n, [k1])), "forget the last fold")], rng, lo=1, order="asc")
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, cuts, _most(n, cuts)), choices=choices,
+                    answer=ai, solution=sol,
                     check=value_check(choices, check_colours(n, cuts)))
 
 
@@ -315,7 +376,8 @@ def how_many_cut(rng, harder):
            + " Every other cut gives a different number of colours.")
     mistakes = [(c, "give the number of colours instead"), (n // 2, "cut half of the strip")]
     choices, ai = numeric_choices(k, mistakes, rng, lo=2, order="asc", step=2)
-    return Question(text=text, figure=strip_pic(n), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=strip_pic(n), animation=animate(n, [k], f"Cutting off {k} of the {n} squares leaves at most {c} colours."), choices=choices,
+                    answer=ai, solution=sol,
                     check=lambda i: int(choices[i]) % 2 == 0 and 2 <= int(choices[i]) <= n - 2
                     and check_colours(n, [int(choices[i])]) == c
                     and sum(check_colours(n, [kk]) == c for kk in range(2, n - 1, 2)) == 1)

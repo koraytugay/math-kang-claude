@@ -63,7 +63,8 @@ def export(g) -> list[dict]:
             for seed in range(SEEDS):
                 qid = f"{g.key}|{v.__name__}|{seed}|h{int(harder)}"
                 q = g.generate(random.Random(zlib.crc32(qid.encode())), harder=harder, only_variant=v.__name__)
-                sig = (q.text, q.after_figure, tuple(q.choices))
+                # the pictures count too: in picture questions the text and options are the same every time
+                sig = (q.text, q.after_figure, tuple(q.choices), svg(q.figure), tuple(map(svg, q.choice_figures or [])))
                 if sig in seen:
                     continue
                 seen.add(sig)
@@ -75,6 +76,7 @@ def export(g) -> list[dict]:
                     "answer": q.answer, "solution": q.solution,
                     "mistakes": {str(i): t for i, t in q.meta.get("mistakes", {}).items()} or None,
                     "key_idea": q.key_idea or None,
+                    **({"animation": q.animation} if q.animation else {}),
                 })
     return out
 

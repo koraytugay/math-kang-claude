@@ -17,7 +17,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices
 
 META = {
@@ -27,7 +27,7 @@ META = {
     "keywords": ["see-through paper", "folding twice", "mirror at the fold"],
     "sticker": ("📄", "See-through folder"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 ORANGE = colors.Color(0.97, 0.7, 0.36)
@@ -143,6 +143,48 @@ def folded_look(marks, w, h, folds):
     return frozenset(out)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+TINTS = ["rgba(247,178,92,.85)", "rgba(92,160,240,.8)", "rgba(110,190,110,.8)", "rgba(200,130,220,.8)"]
+SAY = {"down": "the top half comes down", "up": "the bottom half goes up", "right": "the left half goes over to the right",
+       "left": "the right half goes over to the left"}
+
+
+def animate(marks, w, h, folds, ending):
+    """Fold the see-through sheet; each part has its own colour, so you can follow it."""
+    sc = anim.Scene(w, h, scale=min(300 / w, 300 / h), margin=14)
+    cx, cy = w / 2, h / 2
+    side = next((d for d in folds if d in ("left", "right")), None)
+    vert = next((d for d in folds if d in ("down", "up")), None)
+    parts = [(i, j) for j in ((0, 1) if vert else (0,)) for i in ((0, 1) if side else (0,))]     # quarters or halves
+    pw, ph = w // (2 if side else 1), h // (2 if vert else 1)
+    where = lambda i, j: (i * pw - cx, j * ph - cy)                                              # noqa: E731
+    used = [p for p in parts if any((x // pw, y // ph) == p for x, y, _ in marks)]
+    for i, j in parts:
+        x0, y0 = where(i, j)
+        sc.actor(f"p{i}{j}", [anim.rect(x0 + a, y0 + b, 1, 1, fill="rgba(255,255,255,.35)", width=0.4)
+                              for a in range(pw) for b in range(ph)]
+                 + [anim.rect(x0, y0, pw, ph, fill="none", width=1.6)], x=cx, y=cy)
+    for k, (i, j) in enumerate(used):
+        polys = [[(x - cx + a, y - cy + b) for a, b in corners(kind)] for x, y, kind in marks if (x // pw, y // ph) == (i, j)]
+        sc.actor(f"m{i}{j}", [anim.poly(*polys, fill=TINTS[k], width=1.2)], x=cx, y=cy)
+    sc.step("The paper is transparent, so nothing disappears when it is folded. Every part has its own colour here.")
+    for k, d in enumerate(folds):
+        if d in ("down", "up"):
+            go = [(i, j) for i, j in parts if j == (d == "down")]
+            how = dict(sy=-1)
+        else:
+            go = [(i, j) for i, j in parts if i == (d == "left")]
+            how = dict(sx=-1)
+        first = "" if len(folds) == 1 else "First " if k == 0 else "Then "
+        say = first + SAY[d]
+        sc.step(f"{say[0].upper()}{say[1:]}. It turns over like in a mirror: what is close to the fold stays close to it.",
+                [anim.move([f"p{i}{j}" for i, j in go] + [f"m{i}{j}" for i, j in go if (i, j) in used], **how)], ms=2200)
+    sc.step("Now look through all the layers together: this is what you see.",
+            [anim.move([f"m{i}{j}" for i, j in used], f=TINTS[0])])
+    sc.ending(sorted(ending))
+    return sc.data
+
+
 KINDS = ["bl", "br", "tr", "tl"]
 
 
@@ -208,7 +250,7 @@ def build(rng, qw, qh, folds, plan, text, scale):
     s = min(62 / qw, 62 / qh, 24)
     return Question(text=text, figure=sheet(marks, w, h, folds, scale), answer=ai, solution=sol,
                     choices=Choices(list("ABCDE"), lab), choice_figures=[small(o[0], qw, qh, s) for o in opts],
-                    check=lambda i: look(opts[i][0], qw, qh) == true)
+                    check=lambda i: look(opts[i][0], qw, qh) == true, animation=animate(marks, w, h, folds, true))
 
 
 ONE = ("The picture shows a piece of transparent paper with a design on it. {how}, as shown.\n\nWhat would be seen on the "

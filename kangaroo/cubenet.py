@@ -212,6 +212,60 @@ def possible(net, v) -> bool:
     return False
 
 
+# ---------------------------------------------------------------- animation (kangaroo/anim.py Scene.net)
+def axis_angle(m):
+    """A turn (matrix from ROTATIONS) as (unit axis, degrees)."""
+    tr = m[0][0] + m[1][1] + m[2][2]
+    if tr == 3:
+        return (0, 0, 1), 0
+    if tr == -1:                                          # half a turn: the axis is a column of m + 1
+        cols = [tuple(m[i][k] + (i == k) for i in range(3)) for k in range(3)]
+        v = max(cols, key=lambda c: sum(a * a for a in c))
+    else:
+        v = (m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1])
+    size = sum(a * a for a in v) ** 0.5
+    return tuple(round(a / size, 5) for a in v), {-1: 180, 0: 120, 1: 90}[tr]
+
+
+def _tree(net, root):
+    """[(cell, index of the square it hangs on, direction)], the root first."""
+    out, seen = [(root, None, None)], {root}
+    for k, (c, _, _) in enumerate(out):                   # grows while we go through it
+        for d in DIRS:
+            nxt = (c[0] + d[0], c[1] + d[1])
+            if nxt in net and nxt not in seen:
+                seen.add(nxt)
+                out.append((nxt, k, d))
+    return out
+
+
+def animated(scene, net, root=None, views=(), name="net"):
+    """Put the net into an anim.Scene, `root` staying on top (default: the square in the middle), with one turn for
+    every rotation in `views` (rotations of the cube from fold(net), as for view()). Returns the actor's name."""
+    cells = list(net)
+    far = lambda r: max(depth(_tree(net, r)))             # noqa: E731
+
+    def depth(tree):
+        ds = []
+        for _, p, _ in tree:
+            ds.append(0 if p is None else ds[p] + 1)
+        return ds
+    root = root or min(cells, key=far)
+    # the cube folded under `root` is the cube from fold(net), turned by q
+    a, b = frames(cells)[root], ((0, 0, 1), (1, 0, 0), (0, 1, 0))
+    q = tuple(tuple(sum(b[k][i] * a[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    turns, now = [], ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    for m in views:
+        want = _matmul(m, _transpose(q))
+        turns.append(axis_angle(_matmul(want, _transpose(now))))
+        now = want
+    faces = [{"f": "#" + COLOURS[net[c][0]].hexval()[2:], "p": p, "d": d, "a": net[c][1]} for c, p, d in _tree(net, root)]
+    w, h = max(c[0] for c in net) + 1, max(c[1] for c in net) + 1
+    W, H = scene.data["w"] / scene.scale, scene.data["h"] / scene.scale
+    pad = scene.margin / scene.scale
+    return scene.net(name, faces, turns, (W - w) / 2 - pad + root[0] + 0.5, (H - h) / 2 - pad + root[1] + 0.5)
+
+
 # ---------------------------------------------------------------- drawing
 def _arrow_pts(c, a, w, s=1.0):
     """A filled arrow on a face: centre c, pointing along a, w across (all 3D), as 3D points."""

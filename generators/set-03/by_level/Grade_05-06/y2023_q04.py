@@ -19,7 +19,7 @@ net (kangaroo.cubenet.possible).
 
 Grade 5-6 question for grade 4 kids: no step is harder than the original (parent, 2026-12-12).
 """
-from kangaroo import Question, variant
+from kangaroo import Question, anim, variant
 from kangaroo import cubenet as cn
 from kangaroo.choices import Choices, text_choices
 
@@ -31,13 +31,61 @@ META = {
     "keywords": ["cube net", "folding a cube", "opposite faces"],
     "sticker": ("🥡", "Net folder"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Rosalinde", "Mia", "Tom", "Ella", "Sam", "Nina", "Omar", "Leo", "Zoe", "Ben"]
 SIX = list(cn.COLOURS)                  # six different colours
 POS = {cn.TOP: "at the top", cn.LEFT: "on the left", cn.RIGHT: "on the right"}
 LETTERS = "ABCDE"
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+FOLDED = dict(x=2.5, y=2.0, fold=1)
+LOOK = dict(az=45, el=35.26)                    # from where draw_cube looks
+
+
+def _scene():
+    return anim.Scene(5, 4, scale=76, margin=14)
+
+
+def animate_opposite(net, start, col, other):
+    """The asked face stays on top; the one that ends up at the bottom is the answer."""
+    sc = _scene()
+    half = ((1, 0, 0), (0, -1, 0), (0, 0, -1))          # upside down
+    fr = cn.frames(list(net))[start]
+    top = tuple(fr[k] for k in (1, 2, 0))               # turns the cube so that the asked face is on top
+    n = cn.animated(sc, net, root=start, views=[cn._matmul(half, top)])
+    sc.step(f"Keep the {col} face on top and fold all the others down.")
+    sc.step("The squares around it become the sides, and the last one closes the bottom.",
+            [anim.move(n, **LOOK)], [anim.move(n, **FOLDED)], ms=1900)
+    sc.step(f"The {col} face is on top. What is on the bottom? Turn the cube upside down.", [anim.move(n, turn=1)], ms=1900)
+    sc.step(f"The {other} face is opposite the {col} face.")
+    return sc.data
+
+
+def _pairs(net):
+    opp, done, out = cn.opposite_cells(net), set(), []
+    for c in net:
+        if c not in done:
+            done |= {c, opp[c]}
+            out.append(f"{net[c][0]} and {net[opp[c]][0]}")
+    return ", ".join(out)
+
+
+def animate_views(net, ms, end):
+    """Fold the net and turn the cube so that it looks like the pictures ms (rotations), one after the other."""
+    sc = _scene()
+    n = cn.animated(sc, net, views=ms)
+    arrows = any(a for _, a in net.values())
+    sc.step(f"Opposite faces are never seen together. Here they are: {_pairs(net)}.")
+    sc.step("Fold the net up." + (" Watch where every arrow points: it keeps pointing at the same neighbour." if arrows else ""),
+            [anim.move(n, **LOOK)], [anim.move(n, **FOLDED)], ms=1900)
+    for k in range(len(ms)):
+        sc.step("Turn the cube to look at other faces." if k == 0 else "Turn it again: the same cube from another side.",
+                [anim.move(n, turn=k + 1)], ms=1700)
+    sc.step(end)
+    return sc.data
 
 
 # ---------------------------------------------------------------- building nets
@@ -191,7 +239,9 @@ def which_cube(rng, net, wants, min_arrows, distinct, name=None):
     return Question(text=text, figure=cn.draw_net(net),
                     choices=Choices([f"cube {L}" for L in LETTERS], {i: o[2] for i, o in enumerate(opts) if i != ai}),
                     choice_figures=[cn.draw_cube(o[0]) for o in opts], answer=ai, solution=sol,
-                    check=lambda i: cn.possible(net, opts[i][0]))
+                    check=lambda i: cn.possible(net, opts[i][0]),
+                    animation=animate_views(net, [m], f"One cube from this net: {v[cn.TOP][0]} on top, {v[cn.LEFT][0]} on "
+                                            f"the left, {v[cn.RIGHT][0]} on the right."))
 
 
 def retry(fn, rng, tries=200):
@@ -242,7 +292,8 @@ def opposite_colour(rng, harder):
     def check(i):   # roll a die along the net: the face opposite the one with this colour
         n = next(k for k, f in die.items() if f[0] == col)
         return die[tuple(-x for x in n)][0] == choices[i]
-    return Question(text=text, figure=cn.draw_net(net), choices=choices, answer=ai, solution=sol, check=check)
+    return Question(text=text, figure=cn.draw_net(net), choices=choices, answer=ai, solution=sol, check=check,
+                    animation=animate_opposite(net, start, col, other))
 
 
 @variant(difficulty=2, rungs=("easier", "easier"),
@@ -301,4 +352,5 @@ def not_cube(rng, harder):
     labels = {i: "miss that this cube can be made: it is the folded net turned round" for i in range(5) if i != ai}
     return Question(text=text, figure=cn.draw_net(net), choices=Choices([f"cube {L}" for L in LETTERS], labels),
                     choice_figures=[cn.draw_cube(o[0]) for o in opts], answer=ai, solution=sol,
-                    check=lambda i: not cn.possible(net, opts[i][0]))
+                    check=lambda i: not cn.possible(net, opts[i][0]),
+                    animation=animate_views(net, [m for m, _ in rights], f"The impossible cube {bad[3]}."))

@@ -38,6 +38,11 @@
         .mk-new-sticker__emoji { font-size: 6rem; line-height: 1.1; animation: mk-wiggle 1s ease-in-out 2; }
         .mk-new-sticker__name { font-size: var(--kt-fs-2xl); font-weight: var(--kt-weight-bold); margin-top: var(--kt-space-2); }
         .mk-new-sticker__how { font-size: var(--kt-fs-lg); color: var(--kt-text-secondary); }
+        /* "Animate the solution for me" (animate.js) */
+        .mk-anim, .mk-anim__title { text-align: center; }
+        .mk-anim__svg { display: block; width: 100%; max-width: 460px; max-height: 46vh; margin: 0 auto; font-family: "Times New Roman", serif; }
+        .mk-anim__say { font-size: var(--kt-fs-lg); min-height: 4.5em; margin: var(--kt-space-3) 0; }
+        .mk-anim__bar { justify-content: center; }
         @keyframes mk-pop-in { from { transform: scale(.3); opacity: 0; } }
         @keyframes mk-wiggle { 25% { transform: rotate(-12deg) scale(1.15); } 75% { transform: rotate(12deg) scale(1.15); } }
         @media (prefers-reduced-motion: reduce) { .mk-sticker-pop, .mk-new-sticker__emoji { animation: none; } }
@@ -70,7 +75,10 @@
     <!-- a question -->
     <section id="play" hidden>
         <div class="kt-split kt-mb-3">
-            <div><button type="button" class="kt-btn kt-btn--lg" id="hint-btn" hidden>Give me a hint</button></div>
+            <div class="kt-cluster">
+                <button type="button" class="kt-btn kt-btn--lg" id="hint-btn" hidden>Give me a hint</button>
+                <button type="button" class="kt-btn kt-btn--lg" id="example-btn" hidden>🎬 Animate one like this</button>
+            </div>
             <div class="kt-cluster">
                 <button type="button" class="kt-btn kt-btn--lg" id="quit">Stop</button>
             </div>
@@ -94,7 +102,12 @@
             <div class="kt-cluster kt-mt-3">
                 <button type="button" class="kt-btn kt-btn--primary kt-btn--lg" id="next">Next question</button>
                 <button type="button" class="kt-btn kt-btn--lg" id="teach-btn" hidden>How to think about it</button>
+                <button type="button" class="kt-btn kt-btn--lg" id="animate-btn" hidden>🎬 Animate the solution for me</button>
             </div>
+        </div>
+        <div class="kt-card kt-card--padded kt-mt-4" id="animation" hidden>
+            <div class="mk-anim__title" id="animation-title"></div>
+            <div class="mk-anim" id="animation-box"></div>
         </div>
     </section>
 
@@ -134,6 +147,7 @@
 <script src="secrets.js"></script>
 <script src="smart.js"></script>
 <script src="stickers.js"></script>
+<script src="animate.js"></script>
 <script src="practice.js"></script>
 </body>
 </html>

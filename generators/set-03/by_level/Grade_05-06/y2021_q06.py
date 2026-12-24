@@ -16,9 +16,11 @@ the walls (and the other figures standing still) in the way. A wrong figure must
 
 Grade 5-6 question for grade 4 kids: no step is harder than the original (parent, 2026-12-12).
 """
+from collections import deque
+
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, text_choices, value_check
 
 META = {
@@ -29,7 +31,7 @@ META = {
     "keywords": ["through the gate", "sliding figures", "row by row"],
     "sticker": ("🚪", "Gate keeper"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = "ABCDE"
@@ -117,6 +119,11 @@ def bad_figure(rng, gate):
 # ---------------------------------------------------------------- independent search: slide the figure
 def can_leave(cells, W, H, g0, gate, blocked=frozenset()):
     """cells: squares of the figure in a room W x H; the gate is over the columns g0 .. g0+gate-1."""
+    return slide(cells, W, H, g0, gate, blocked)[0]
+
+
+def slide(cells, W, H, g0, gate, blocked=frozenset()):
+    """(can it leave?, the shortest way [(dx, dy), ...] out - or as far up as it gets)."""
     cells = list(cells)
     joints = []        # where two rows of the figure hang together: (lower y, left end, right end)
     cs = set(cells)
@@ -136,11 +143,20 @@ def can_leave(cells, W, H, g0, gate, blocked=frozenset()):
         # the part of the figure in the wall's line must be inside the gate
         return all(y + dy != H - 1 or (g0 <= a + dx and b + dx <= g0 + gate) for y, a, b in joints)
 
-    seen, todo = {(0, 0)}, [(0, 0)]
+    def way(p):
+        out = []
+        while p is not None:
+            out.append(p)
+            p = seen[p]
+        return out[::-1]
+
+    seen, todo, far = {(0, 0): None}, deque([(0, 0)]), (0, 0)
     while todo:
-        dx, dy = todo.pop()
+        dx, dy = todo.popleft()
+        if dy > far[1]:
+            far = (dx, dy)
         if all(y + dy >= H for _, y in cells):
-            return True
+            return True, way((dx, dy))
         for mx, my in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             n = (dx + mx, dy + my)
             if n in seen or abs(n[0]) > W + 6 or not free(*n):
@@ -149,9 +165,9 @@ def can_leave(cells, W, H, g0, gate, blocked=frozenset()):
             line = H - 1 if my == 1 else H if my == -1 else None
             if line is not None and any(y + dy == line and not g0 <= x + dx < g0 + gate for x, y in cells):
                 continue
-            seen.add(n)
+            seen[n] = (dx, dy)
             todo.append(n)
-    return False
+    return False, way(far)
 
 
 def alone(cells, gate):
@@ -218,6 +234,9 @@ class Room:
         """Cannot leave, not even when all the other figures are gone."""
         return not can_leave(self.placed[i], self.W, self.H, self.g0, self.gate)
 
+    def animate(self, end):
+        return animate(self.placed, self.W, self.H, self.g0, self.gate, end, side=self.side)
+
     def draw(self):
         W, H, g0, g1 = self.W, self.H, self.g0, self.g0 + self.gate
         t = (lambda x, y: (y, x)) if self.side else (lambda x, y: (x, y))
@@ -248,6 +267,89 @@ def arrows(f, x, y):
         ux, uy = (b[0] > a[0]) - (b[0] < a[0]), (b[1] > a[1]) - (b[1] < a[1])
         f.poly([b, (b[0] - 0.5 * ux - 0.25 * uy, b[1] - 0.5 * uy - 0.25 * ux),
                 (b[0] - 0.5 * ux + 0.25 * uy, b[1] - 0.5 * uy + 0.25 * ux)], fill=colors.black, width=0.4)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+def corners(way):
+    """Only the points of a way where it turns, and its end."""
+    out = []
+    for i in range(1, len(way)):
+        a, b = way[i - 1], way[i]
+        if i + 1 < len(way) and (way[i + 1][0] - b[0], way[i + 1][1] - b[1]) == (b[0] - a[0], b[1] - a[1]):
+            continue
+        out.append(b)
+    return out
+
+
+PAINT = ["#5b8fd9", "#e09a3e", "#55a868", "#9b72cf", "#3aa6a0"]
+
+
+def animate(placed, W, H, g0, gate, end, side=False, one_by_one=False, names=NAMES, start=None):
+    """Every figure really tries: it slides along the way found by the search. One that fits goes out, one that does
+    not gets as far as it can, its row that is too wide turns red, and it slides back.
+    one_by_one: the figures do not share the room, each one appears when it is its turn."""
+    t = (lambda x, y: (y, x)) if side else (lambda x, y: (x, y))
+    line, wide = ("column", "tall") if side else ("row", "wide")
+    sq = lambda x, y, w=1, h=1, **k: anim.rect(*t(x, y), *t(w, h), **k)                       # noqa: E731
+    w, h = t(W, H + OUT)
+    sc = anim.Scene(w, h, scale=min(30, 440 / w, 400 / h), margin=8)
+    grid = [sq(x, 0, 1, H + OUT, fill="none", width=0.3) for x in range(W)] \
+        + [sq(0, y, W, 1, fill="none", width=0.3) for y in range(H + OUT)]
+    T = 0.16
+    wall = [sq(-T, -T, W + 2 * T, T), sq(-T, 0, T, H + T), sq(W, 0, T, H + T), sq(-T, H, g0 + T, T),
+            sq(g0 + gate, H, W - g0 - gate + T, T)]
+    sc.actor("room", grid + [{**s, "f": "#222"} for s in wall] + [anim.text(*t(g0 + gate / 2, H + OUT - 0.5), "G", size=18)])
+    for i, c in enumerate(placed):
+        cells = [t(x, y) for x, y in c]
+        top = max(y for _, y in cells)
+        sc.actor(f"f{i}", [anim.poly(*[[(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)] for x, y in cells], fill=PAINT[i], width=1)]
+                 + ([anim.text(min(x for x, y in cells if y == top) - 0.5, top + 0.5, names[i], size=17)] if names else []),
+                 o=0 if one_by_one else 1)
+    ys = {}
+    for i, c in enumerate(placed):                    # the widest row, from its first to its last square
+        rows = sorted({y for _, y in c}, reverse=True)
+        a, b, y = max(((a, b, y) for (a, b, _), y in zip(spans(c), rows)), key=lambda r: r[1] - r[0])
+        ys[i] = (b - a + 1, y)
+        sc.actor(f"w{i}", [sq(a, y, b - a + 1, 1, fill="#ef5b4f", width=1.5),
+                           anim.text(*t((a + b + 1) / 2, y + 0.5), b - a + 1, size=17)], o=0)
+    zero = sc.data["actors"][1]["at"]                  # every figure starts where it is drawn: moves are "by"
+    assert (zero["x"], zero["y"]) == (sc._px({"x": 0})["x"], sc._px({"y": 0})["y"])
+    sc.step(start or f"The gate is {gate} squares {wide}. A figure goes through one {line} at a time and may slide "
+            f"{'up and down' if side else 'sideways'} in between. Let's try them all!")
+    gone = set()
+    for i, c in enumerate(placed):
+        rest = frozenset() if one_by_one else frozenset().union(
+            *(d for j, d in enumerate(placed) if j != i and j not in gone))
+        out, way = slide(c, W, H, g0, gate, rest)
+        me, stops = [f"f{i}", f"w{i}"], corners(way)
+        go = lambda pts: [[anim.move(me, **dict(zip("xy", t(*p))))] for p in pts]              # noqa: E731, B023
+        come = [[anim.move(f"f{i}", o=1)]] if one_by_one else []
+        who = f"Figure {names[i]}" if names else "The figure"
+        if out:
+            gone.add(i)
+            sc.step(f"{who} fits: it goes through {line} by {line}.", *come, *go(stops), ms=380)
+            sc.step(f"{who} is out! Its widest {line} is {ys[i][0]} squares {wide}.", [anim.move(f"w{i}", o=0.9)],
+                    [anim.move(me, o=0)], ms=700)
+        else:
+            there = way[-1][1] + ys[i][1] >= H - 1     # its wide row is right at the wall
+            path = stops if there else []
+            sc.step(f"{who} tries ...", *come, *go(path), ms=380) if there or come else None
+            sc.step(f"Stuck! {who} has a {line} that is {ys[i][0]} squares {wide}, gaps too.",
+                    [anim.move(f"w{i}", o=0.9)])
+            back = go(corners(way[::-1])) if there else []
+            if one_by_one:
+                back = [[anim.move(me, o=0)]]
+            if back:
+                sc.step("It has to stay in the room." if not one_by_one else "It cannot go through.", *back, ms=300)
+    sc.step(end)
+    return sc.data
+
+
+def animate_alone(cells, gate, names, end, start=None):
+    """Figures that are not in a room: one after the other in front of the gate."""
+    W, H = gate + 6, 6
+    placed = [frozenset((x + (W - box(c)[0]) // 2, y + 1) for x, y in c) for c in cells]
+    return animate(placed, W, H, 3, gate, end, one_by_one=True, names=names, start=start)
 
 
 def small(cells, pad=1, with_arrows=False):
@@ -316,7 +418,10 @@ def gate_width(rng, harder):
     slide = "It can slide sideways between two rows, so only the widest row counts"
     sol = f"The figure goes through the gate one row at a time. {slide}: {right} squares, gaps too."
     return Question(text=text, figure=small(c, with_arrows=True), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, need))
+                    check=value_check(choices, need), animation=animate_alone(
+                        [c], right, None, f"The widest row decides, gaps too: the gate must be {right} squares wide.",
+                        f"This gate is {right} squares wide. The figure goes through one row at a time and may slide "
+                        "sideways in between."))
 
 
 @variant(difficulty=1, key_idea="Compare every row of a figure, gaps too, with the gate: one row that is too wide stops it.")
@@ -334,7 +439,8 @@ def pick_figure(rng, harder):
            f"rows. Every other figure has a row that is wider than {gate} squares (gaps count too).")
     return Question(text=text, figure=gate_picture(gate), choices=Choices(list(NAMES), lab), answer=ai,
                     choice_figures=[small(c, pad=0) for c in figs], solution=sol,
-                    check=lambda i: alone(figs[i], gate))
+                    check=lambda i: alone(figs[i], gate),
+                    animation=animate_alone(figs, gate, NAMES, f"Only figure {NAMES[ai]} goes through the gate."))
 
 
 @variant(difficulty=2, key_idea="Take one figure at a time and measure each of its rows, gaps too.")
@@ -373,7 +479,8 @@ def three_figures(rng, harder):
     sol = "The gate is 3 squares wide. Widest row of each figure, gaps too: " + ", ".join(
         f"{NAMES[i]} {max(widths(c))}" for i, c in enumerate(figs)) + f". So the answer is: {name(true)}."
     return Question(text=text, figure=room.draw(), choices=choices, answer=ai, solution=sol,
-                    check=lambda i: choices[i] == name(real))
+                    check=lambda i: choices[i] == name(real),
+                    animation=room.animate("Who can leave: " + name(true) + "."))
 
 
 # ---------------------------------------------------------------- aligned variants
@@ -391,7 +498,8 @@ def contest_room(rng, harder, side):
            f"one {line} at a time and slides {'up or down' if side else 'sideways'} in between. The others have a "
            f"{line} that is too {wide}, gaps too ({others} squares).")
     return Question(text=text, figure=room.draw(), choices=Choices(list(NAMES), lab), answer=ai, solution=sol,
-                    check=lambda i: room.leave(i) or not room.stuck(i))
+                    check=lambda i: room.leave(i) or not room.stuck(i),
+                    animation=room.animate(f"Only figure {NAMES[ai]} can leave."))
 
 
 @variant(difficulty=3, key_idea="A figure can slide sideways while it is in the gate, so check it row by row, gaps too.")
@@ -421,4 +529,5 @@ def stuck_figure(rng, harder):
            "All the rows of the other figures are at most 3 wide: they go through row by row and slide sideways in "
            "between.")
     return Question(text=text, figure=room.draw(), choices=Choices(list(NAMES), lab), answer=ai, solution=sol,
-                    check=lambda i: room.stuck(i) or not room.leave(i))
+                    check=lambda i: room.stuck(i) or not room.leave(i),
+                    animation=room.animate(f"Only figure {NAMES[ai]} cannot leave."))

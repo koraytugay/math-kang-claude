@@ -16,7 +16,7 @@ every option back from its drawn segments, flipped left to right (kangaroo.segdi
 
 Grade 5-6 question for grade 4 kids: no step is harder than the original (parent, 2026-12-12).
 """
-from kangaroo import Question, variant
+from kangaroo import Question, anim, variant
 from kangaroo import segdisplay as sd
 from kangaroo.choices import Choices, numeric_choices, text_choices, value_check
 from kangaroo.figures import row
@@ -29,7 +29,7 @@ META = {
     "keywords": ["mirror clock", "digital clock", "mirror image"],
     "sticker": ("🪞", "Mirror reader"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 INTRO = ("When I look in a mirror, I can see the image of my digital clock standing on the table behind me, "
@@ -118,6 +118,72 @@ def retry(fn):
     raise RuntimeError("no question found")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+class Clocks:
+    """Clock pictures under each other; turn(k) turns picture k over like a page, left to right."""
+
+    def __init__(self, displays):
+        self.sc = anim.Scene(sd.W + 0.4, 2.1 * len(displays), scale=58, margin=10)
+        self.y = [2.1 * (len(displays) - 1 - k) + 0.2 for k in range(len(displays))]
+        for k, disp in enumerate(displays):
+            o = 1 if k == 0 else 0
+            self.sc.actor(f"box{k}", [anim.rect(0.1, -0.05, sd.W + 0.2, sd.H + 0.05)]
+                          + [anim.rect(0.2 + sd.COLON_X - 0.07, y - 0.07, 0.14, 0.14, fill="#111") for y in (0.55, 1.15)],
+                          y=self.y[k], o=o)
+            for j, (x, g) in enumerate(zip(sd.CELL_X, disp)):
+                slots = sd._slots(-0.5)                 # drawn around the middle of the digit, so it can flip
+                bar = lambda p, q: [(min(p[0], q[0]) - 0.055, min(p[1], q[1]) - 0.055),       # noqa: E731
+                                    (max(p[0], q[0]) + 0.055, min(p[1], q[1]) - 0.055),
+                                    (max(p[0], q[0]) + 0.055, max(p[1], q[1]) + 0.055),
+                                    (min(p[0], q[0]) - 0.055, max(p[1], q[1]) + 0.055)]
+                self.sc.actor(f"d{k}{j}", [anim.poly(*[bar(*ln) for ln in slots.values()], fill="#e4e4e4", width=0),
+                                           anim.poly(*[bar(*slots[s]) for s in sorted(g)], fill="#111", width=0)],
+                              x=0.2 + x + 0.5, y=self.y[k], o=o)
+
+    def turn(self, *ks):
+        return [anim.move(f"d{k}{j}", x=0.2 + sd.W - (x + 0.5), sx=-1) for k in ks for j, x in enumerate(sd.CELL_X)]
+
+    def show(self, k):
+        return [anim.move([f"box{k}"] + [f"d{k}{j}" for j in range(4)], o=1)]
+
+
+TURN_OVER = "Turn the picture over from left to right, like a page. The order turns around and every digit flips."
+
+
+def animate_read(t, later=0, again=False):
+    """The mirror picture, turned back into the real time; later: some minutes on; again: and into the mirror."""
+    img, t2 = sd.mirror(disp(t)), t + later
+    c = Clocks([img] + [disp(t2)] * bool(later))
+    c.sc.step("This is what the mirror shows. We cannot read the time like this.")
+    c.sc.step(TURN_OVER, c.turn(0))
+    c.sc.step(f"Now we can read the real time: {fmt(t)}.")
+    if later:
+        c.sc.step(f"{duration(abs(later)).capitalize()} {'later' if later > 0 else 'earlier'} the real time is {fmt(t2)}.",
+                  c.show(1))
+    if again:
+        c.sc.step("What does the mirror show then? Turn this one over too.", c.turn(1))
+        c.sc.step(f"This is the mirror picture of {fmt(t2)}.")
+    return c.sc.data
+
+
+def animate_show(t):
+    c = Clocks([disp(t)])
+    c.sc.step(f"The clock shows {fmt(t)}. A mirror swaps left and right.")
+    c.sc.step(TURN_OVER, c.turn(0))
+    c.sc.step(f"This is the mirror picture of {fmt(t)}.")
+    return c.sc.data
+
+
+def animate_two(t, d):
+    c = Clocks([sd.mirror(disp(t)), sd.mirror(disp(t + d))])
+    c.sc.step("This is the first picture in the mirror.")
+    c.sc.step("And this is the second one.", c.show(1))
+    c.sc.step(TURN_OVER, c.turn(0), c.turn(1))
+    c.sc.step(f"The real times are {fmt(t)} and {fmt(t + d)}.")
+    c.sc.step(f"From {fmt(t)} to {fmt(t + d)} is {d} minutes.")
+    return c.sc.data
+
+
 # ---------------------------------------------------------------- variants
 @variant(difficulty=1,
          key_idea="To read a clock in a mirror, read it from right to left and flip every digit: a 2 becomes a 5 and a 5 becomes a 2.")
@@ -139,7 +205,7 @@ def real_time(rng, harder):
     sol = undo_text(img, t)
     real = sd.read_mirrored(img)
     return Question(text=text, figure=sd.draw(img), choices=choices, answer=ai, solution=sol,
-                    check=lambda i: choices[i] == f"{real[0]:02d}:{real[1]:02d}")
+                    check=lambda i: choices[i] == f"{real[0]:02d}:{real[1]:02d}", animation=animate_read(t))
 
 
 @variant(difficulty=1,
@@ -163,7 +229,7 @@ def what_mirror_shows(rng, harder):
     real = sd.read_plain(c)
     return Question(text=text, choices=Choices([f"clock {L}" for L in LETTERS], labels),
                     choice_figures=[sd.draw(o, max_px=60) for o in opts], answer=ai, solution=sol,
-                    check=lambda i: sd.read_mirrored(opts[i]) == real)
+                    check=lambda i: sd.read_mirrored(opts[i]) == real, animation=animate_show(t))
 
 
 @variant(difficulty=2, rungs=("easier", "easier"),
@@ -192,7 +258,7 @@ def real_time_later(rng, harder):
     real = sd.read_mirrored(img)
     target = fmt(mins(*real) + d)
     return Question(text=text, figure=sd.draw(img), choices=choices, answer=ai, solution=sol,
-                    check=lambda i: choices[i] == target)
+                    check=lambda i: choices[i] == target, animation=animate_read(t, d))
 
 
 def mirror_later(rng, harder, sign):
@@ -229,7 +295,8 @@ def mirror_later(rng, harder, sign):
 
     return Question(text=text, figure=sd.draw(img), choices=Choices([f"clock {L}" for L in LETTERS], labels),
                     choice_figures=[sd.draw(o, max_px=60) for o in opts], answer=ai, solution=sol,
-                    check=lambda i: sd.read_mirrored(opts[i]) == target)
+                    check=lambda i: sd.read_mirrored(opts[i]) == target,
+                    animation=animate_read(t, sign * d, again=True))
 
 
 @variant(difficulty=2,
@@ -274,4 +341,4 @@ def how_long(rng, harder):
     ra, rb = sd.read_mirrored(a), sd.read_mirrored(b)
     passed = (mins(*rb) - mins(*ra)) % DAY
     return Question(text=text, figure=row([sd.draw(a), sd.draw(b)], gap=30), choices=choices, answer=ai,
-                    solution=sol, check=value_check(choices, passed))
+                    solution=sol, check=value_check(choices, passed), animation=animate_two(t, d))

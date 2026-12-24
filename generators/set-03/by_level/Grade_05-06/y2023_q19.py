@@ -22,7 +22,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import number_in, numeric_choices, text_choices, value_check
 from kangaroo.figures import row
 
@@ -35,7 +35,7 @@ META = {
     "keywords": ["rebuilding a tower", "adjacent blocks", "pairs of blocks"],
     "sticker": ("🪆", "Block shifter"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Emma", "Goran", "Mia", "Leo", "Nina", "Sam", "Ravi", "Zoe"]
@@ -135,6 +135,60 @@ def small_picture(n, g):
     return row([old, new], gap=20)
 
 
+def animate(n, g, x, y, small):
+    """Move the tower over, group by group, until block y lies on block x. In a big tower only the top groups and
+    the groups around x are drawn; a block with dots stands for the many blocks between them."""
+    count, mx = n // g, (x - 1) // g + 1                    # groups 1..count from the bottom; x is in group mx
+    show = range(1, count + 1) if small else sorted({k for k in (mx - 1, mx, count - 1, count) if k >= 1})
+    parts, last = [], 0                                     # the old tower from the bottom: group numbers, None = dots
+    for k in show:
+        parts += [None] * (k - last > 1) + [k]
+        last = k
+    rows = [1 if k is None else g for k in parts]
+    w, h, left, right = 2.4, 0.8, 1.4, 5.0
+    H = sum(rows) * h
+    top = H + 0.5                                           # carried across at this height
+    sc = anim.Scene(6.4, top + g * h, scale=30)
+    names, y0 = [], 0.0
+    for q, (k, r) in enumerate(zip(parts, rows)):
+        names.append([])
+        for j in range(r):
+            num = None if k is None else (k - 1) * g + j + 1
+            names[-1].append(sc.actor(f"dots{q}" if num is None else f"b{num}",
+                                      [anim.rect(-w / 2, -h / 2, w, h, fill="#ededed" if num else "#ffffff"),
+                                       anim.text(0, 0, num or "• • •", size=17 if num else 13)],
+                                      x=left, y=y0 + (j + 0.5) * h))
+        y0 += r * h
+    word, grp = WORDS[g], GROUP[g]
+    new = [0.0]                                             # height of the new tower
+
+    def carry(q):
+        go = [[], [], []]
+        for j, a in enumerate(names[q]):
+            go[0].append(anim.move(a, y=top + (j + 0.5) * h))
+            go[1].append(anim.move(a, x=right))
+            go[2].append(anim.move(a, y=new[0] + (j + 0.5) * h))
+        new[0] += rows[q] * h
+        return go
+    sc.step(f"The old tower: 1 is at the bottom, {n} is on top. The new tower will stand next to it.")
+    q = len(parts) - 1
+    sc.step(f"Take the {word} top blocks together, without turning them. {n - g + 1} stays under {n - g + 2}.",
+            *carry(q), ms=600)
+    q -= 1
+    if parts[q] is not None:
+        sc.step(f"The next {grp} goes on top: now {n - 2 * g + 1} lies on {n}.", *carry(q), ms=600)
+        q -= 1
+    rest = [ph for i in range(q, -1, -1) for ph in carry(i)]
+    if rest:
+        sc.step(f"Keep going. Inside a {grp} the order stays the same, but the {GROUPS[g]} come in the reverse order.",
+                *rest, ms=380)
+    assert touching(n, g, x, y)
+    reason = "they were lifted together" if (y - 1) // g + 1 == mx else f"a new {grp} starts there"
+    sc.step(f"Block {y} lies directly on top of block {x}: {reason}.",
+            [anim.move([f"b{x}", f"b{y}"], f="#ffe27a")])
+    return sc.data
+
+
 # ------------------------------------------------------------------ text
 def story(name, n, g, small):
     w = WORDS[g]
@@ -209,7 +263,8 @@ def ask_pairs(rng, n, g, small):
     def chk(i):
         a, b = (int(x) for x in choices[i].split(" and "))
         return touching(n, g, a, b)
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=chk)
+    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=chk,
+                    animation=animate(n, g, top, nxt, small))
 
 
 # ------------------------------------------------------------------ which block is on top
@@ -245,7 +300,8 @@ def ask_on_top(rng, n, g, small):
 
     def chk(k):                                    # read it off the built tower
         return t.index(x) + 1 < n and t[t.index(x) + 1] == number_in(choices[k])
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=chk)
+    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=chk,
+                    animation=animate(n, g, x, ans, small))
 
 
 # ---------------------------------------------------------------- variants

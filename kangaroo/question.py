@@ -1,6 +1,7 @@
 """The common data shape every generator returns."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -23,6 +24,10 @@ class Question:
     # The method to remember, one sentence to the child, never the calculation or the answer. Shown on the
     # practice site after a second wrong pick. Usually set per variant: @variant(..., key_idea="...").
     key_idea: str = ""
+    # The solution as an animation for the practice site (kangaroo/anim.py Scene.data), or None. Not in the PDF.
+    # Also shown, before answering, as the example for ANOTHER question of the skill: so the captions must make
+    # sense without the question and never name an option ("design C"); validate() checks that.
+    animation: Optional[dict] = field(default=None, repr=False)
     # Independent re-check, separate from how the answer was built: check(i) says whether
     # option i is correct (re-solve from the shown data: brute force, simulation, a solver).
     # validate() demands that exactly one option passes, and that it is `answer`.
@@ -46,6 +51,9 @@ class Question:
             raise ValueError("choice_figures needs exactly 5 drawings")
         if self.difficulty not in (1, 2, 3):
             raise ValueError(f"difficulty must be 1..3, got {self.difficulty}")
+        for step in (self.animation or {}).get("steps", []):
+            if re.search(r"\b(design|option|answer|picture|stack) [A-E]\b", step["say"]):
+                raise ValueError(f"animation caption names an option: {step['say']}")
         if self.check is not None:
             ok = [i for i in range(5) if self.check(i)]
             if ok != [self.answer]:

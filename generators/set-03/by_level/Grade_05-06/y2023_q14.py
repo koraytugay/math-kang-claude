@@ -26,7 +26,7 @@ from math import gcd
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, text_choices, value_check
 
 META = {
@@ -37,7 +37,7 @@ META = {
     "keywords": ["jumping round a ring", "landing on F", "laps"],
     "sticker": ("🐾", "Lap hopper"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 CONTEST = [("beaver", 1), ("rabbit", 2), ("kangaroo", 3)]
@@ -96,8 +96,8 @@ class Race:
     def walked(self):
         return {x: walk(self.n, self.d, a, not self.arrow) for x, a in self.animals}
 
-    def draw(self):
-        rx, ry, n = 1.6, 0.95, 400
+    def oval(self, rx=1.6, ry=0.95, n=400):
+        """The ring's outline, and at(fraction of the way round, clockwise from the top) -> point."""
         pts = [(rx * math.sin(2 * math.pi * i / n), ry * math.cos(2 * math.pi * i / n)) for i in range(n + 1)]
         length = [0.0]
         for p, q in zip(pts, pts[1:]):
@@ -109,7 +109,11 @@ class Race:
             (x0, y0), (x1, y1) = pts[i - 1], pts[i]
             u = (t - length[i - 1]) / (length[i] - length[i - 1])
             return x0 + u * (x1 - x0), y0 + u * (y1 - y0)
+        return pts, at
 
+    def draw(self):
+        rx, ry = 1.6, 0.95
+        pts, at = self.oval(rx, ry)
         f = Fig(2 * rx + 0.4, 2 * ry + 0.6, max_px=170, margin=6)
         cx, cy = rx + 0.2, ry + 0.3
         f.polyline([(cx + x, cy + y) for x, y in pts], width=0.7)
@@ -129,6 +133,89 @@ class Race:
             f.poly([(x1 + ux * s, y1 + uy * s), (x1 - uy * s * 0.6, y1 + ux * s * 0.6),
                     (x1 + uy * s * 0.6, y1 - ux * s * 0.6)], fill=colors.black, width=0.5)
         return f.drawing()
+
+
+# ------------------------------------------------------------------ the animation (practice website)
+FACES = {"frog": "🐸", "squirrel": "🐿️", "grasshopper": "🦗", "deer": "🦌", "fox": "🦊", "mouse": "🐭",
+         "hedgehog": "🦔", "goat": "🐐", "rabbit": "🐰", "beaver": "🦫", "kangaroo": "🦘"}
+
+
+def disc(x, y, r, fill="#fff"):
+    return anim.poly([(x + r * math.cos(math.pi * i / 10), y + r * math.sin(math.pi * i / 10)) for i in range(20)],
+                     fill=fill, width=1.2)
+
+
+def animate(r):
+    """Every animal hops round the ring, one after the other; each landing gets the number of the move."""
+    rx, ry = 3.2, 2.1
+    pts, at = r.oval(rx, ry)
+    sc = anim.Scene(2 * rx + 1.4, 2 * ry + 1.4, scale=52, margin=10)
+    cx, cy = rx + 0.7, ry + 0.7
+    ring = [at(i / r.n) for i in range(r.n)]
+
+    def off(i, d):                                   # d outside (or inside, d < 0) the ring at point i
+        x, y = ring[i]
+        nx, ny = x / rx ** 2, y / ry ** 2
+        s = d / math.hypot(nx, ny)
+        return cx + x + nx * s, cy + y + ny * s
+    shapes = [anim.poly([(cx + x, cy + y) for x, y in pts[:-1:8]], fill="none", width=1.2)]
+    for i, (x, y) in enumerate(ring):
+        if i in (0, r.d):
+            shapes += [disc(cx + x, cy + y, 0.26, "#fff" if i == 0 else "#ffe27a"),
+                       anim.text(cx + x, cy + y, "F" if i else "S", size=18)]
+        else:
+            shapes.append(disc(cx + x, cy + y, 0.08))
+    sc.actor("ring", shapes)
+    one = len(r.animals) == 1
+    for j, (x, _) in enumerate(r.animals):           # waiting in the middle, the hopping one starts at S
+        px, py = off(0, -0.55) if one else (cx + 1.1 * (j - 1), cy)
+        sc.actor(f"a{j}", [anim.text(0, 0, FACES[x], size=34)], x=px, y=py)
+    if one:
+        x, a = r.animals[0]
+        sc.step(f"The {x} moves {steps(a)} at a time and must land exactly on F. We number every landing.")
+    else:
+        sc.step("One animal after the other goes round the ring. We number every landing and look: "
+                "when does it land exactly on F?")
+    results = []
+    for j, (x, a) in enumerate(r.animals):
+        me, k, marks = f"a{j}", r.moves(a), []
+        if not one:
+            sx, sy = off(0, -0.55)
+            sc.step(f"The {x} starts at S and moves {steps(a)} at a time.", [anim.move(me, x=sx, y=sy)])
+        last = k or r.n // gcd(a, r.n)               # never on F: until it is back on S
+        hops = []
+        for m in range(1, last + 1):
+            i = m * a % r.n
+            tx, ty = off(i, -0.55)
+            mx, my = off(i, 0.5)
+            sc.actor(f"m{j}_{m}", [anim.text(0, 0, m, size=17)], x=mx, y=my, o=0)
+            marks.append(f"m{j}_{m}")
+            hops.append([anim.move(me, x=tx, y=ty, hop=0.45), anim.move(marks[-1], o=1)])
+        ms = max(330, min(650, 6500 // last))
+        over = r.d // a + 1                          # the move that goes past F on the first trip
+        if k == r.d // a and r.d % a == 0:
+            sc.step(f"Move {k} lands exactly on F.", *hops, ms=ms)
+            results.append(f"the {x} {k} {'move' if k == 1 else 'moves'}")
+        else:
+            sc.step(f"Move {over} jumps over F. That is not landing on F, so the {x} keeps going round.",
+                    *hops[:over], ms=ms)
+            if k:
+                sc.step(f"On the next trip it lands on other points. Move {k} lands exactly on F!" if (k * a - r.d) == r.n
+                        else f"It keeps going round. Move {k} lands exactly on F!", *hops[over:], ms=ms)
+                results.append(f"the {x} {k} moves")
+            else:
+                sc.step(f"Now the {x} is back on S. From here it lands on the same points again and again, "
+                        "so it never lands on F.", *hops[over:], ms=ms)
+                results.append(f"the {x} never")
+        if not one:
+            sc.step(f"So: {results[-1]}.", [anim.move(marks, o=0), anim.move(me, x=cx + 1.1 * (j - 1), y=cy)])
+    if one:
+        rounds = (k * a - r.d) // r.n
+        way = {0: "", 1: f" = once round ({r.n}) + {r.d}", 2: f" = twice round (2 × {r.n}) + {r.d}"}[rounds]
+        sc.step(f"Exactly on F after {k} moves: {k} × {a} = {k * a} steps{way}.")
+    else:
+        sc.step("Landing exactly on F: " + ", ".join(results) + ".")
+    return sc.data
 
 
 # ------------------------------------------------------------------ words
@@ -288,7 +375,7 @@ def one_animal(rng, harder):
             (n // a, "count only the moves for one whole trip round")]
     choices, ai = numeric_choices(k, mist, rng)
     sol = explain(r, x, a)
-    return Question(text=text, figure=r.draw(), choices=choices, answer=ai, solution=sol,
+    return Question(text=text, figure=r.draw(), animation=animate(r), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, walk(n, d, a, False)))
 
 
@@ -324,7 +411,7 @@ def never_lands(rng, harder):
     walked = r.walked()
     truth = frozenset(x for x in names if walked[x] is None)
     chk = lambda i: (frozenset() if choices[i] == "none of them" else winners_in(r, choices[i])) == truth
-    return Question(text=text, figure=r.draw(), choices=choices, answer=ai,
+    return Question(text=text, figure=r.draw(), animation=animate(r), choices=choices, answer=ai,
                     solution=solution(r, f"Only the {bad} never gets there."), check=chk)
 
 
@@ -343,7 +430,7 @@ def contest(rng, harder):
             + "\n\nWho wins the competition?")
     best = r.real()[next(iter(win))]
     end = f"So {group([x for x, _ in CONTEST if x in win])} {'win' if len(win) > 1 else 'wins'} with {best} moves."
-    return Question(text=text, figure=r.draw(), choices=choices, answer=ai,
+    return Question(text=text, figure=r.draw(), animation=animate(r), choices=choices, answer=ai,
                     solution=solution(r, end), check=who_check(r, choices))
 
 
@@ -362,7 +449,7 @@ def ring_race_who(rng, harder):
     best = r.real()[next(iter(win))]
     end = (f"So {group([x for x in names if x in win])} {'win' if len(win) > 1 else 'wins'} "
            f"with {best} {'move' if best == 1 else 'moves'}.")
-    return Question(text=text, figure=r.draw(), choices=choices, answer=ai,
+    return Question(text=text, figure=r.draw(), animation=animate(r), choices=choices, answer=ai,
                     solution=solution(r, end), check=who_check(r, choices))
 
 
@@ -394,6 +481,6 @@ def winner_moves(rng, harder):
     text = (intro(r, f"A {names[0]}, a {names[1]} and a {names[2]} are having a race round a ring of points.")
             + RULE + "\n\nHow many moves does the winner need?")
     walked = [m for m in r.walked().values() if m is not None]
-    return Question(text=text, figure=r.draw(), choices=choices, answer=ai,
+    return Question(text=text, figure=r.draw(), animation=animate(r), choices=choices, answer=ai,
                     solution=solution(r, f"The smallest number is {best}."),
                     check=value_check(choices, min(walked)))

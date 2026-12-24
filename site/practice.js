@@ -289,6 +289,8 @@ function bigger(container, factor) {
 
 function renderQuestion() {
     const q = session[pos];
+    stopAnimation();
+    prepareExample(q);
     refillSoon();
     $("q-text").innerHTML = q.text;
     $("q-fig").innerHTML = q.figure || "";
@@ -408,7 +410,7 @@ let skipping = false;
 async function skip() {
     const q = session[pos];
     if (!$("feedback").hidden || skipping) return;
-    if (!hinted && hintOf(q)) return showHint();
+    if ($("hint").hidden && hintOf(q)) return showHint();
     if (Date.now() - hintedAt < 800) return;                 // a double click is not "skip anyway"
     skipping = true;
     $("skip").disabled = true;
@@ -439,6 +441,8 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     $("retry").hidden = true;
     $("hint").hidden = true;
     $("hint-btn").hidden = true;
+    $("example-btn").hidden = true;
+    stopAnimation();
     $("skip-row").hidden = true;          // the empty row's margin would double the gap above the feedback
     buttons.forEach((b, j) => {
         b.disabled = true;
@@ -476,6 +480,10 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     ].filter(Boolean).map((t, k) => `<div${k ? ' class="kt-mt-2"' : ""}>${t}</div>`).join("") + saveNote;
     $("next").textContent = "Next question";
     $("teach-btn").hidden = correct || !q.teach;
+    // Right: this question itself. Wrong twice: only the example, the answer stays hidden.
+    $("animate-btn").hidden = !(right ? q.animation : example);
+    $("animate-btn").textContent = right ? "🎬 Animate the solution for me" : "🎬 Animate one like this";
+    $("animate-btn").onclick = () => (right ? playAnimation(q, "The solution") : playAnimation(example, "One like your question"));
     $("feedback").hidden = false;
     $("next").focus();
     stickerCheck(attempt);
@@ -603,6 +611,47 @@ function finish() {
     show("done");
 }
 
+// ------------------------------------------------------------------ animated solution (animate.js, kangaroo/anim.py)
+let animation = null;
+const EXAMPLE_TITLE = "This is not your question, but one like it. Watch how it works, then try yours!";
+function stopAnimation() {
+    animation?.stop();
+    animation = null;
+    $("animation").hidden = true;
+    $("animation-box").replaceChildren();
+}
+/**
+ * A question of the same skill to animate instead of this one, so the method is shown but never the answer:
+ * the same variant if possible, always with another answer and another ending. null when there is none.
+ */
+async function exampleFor(q) {
+    if (!q.animation) return null;
+    const end = (x) => x.animation.end || x.animation.steps.at(-1).say;
+    const other = (await bankFor(index.generators.find((g) => g.key === q.gen))).filter((x) => x.animation
+        && x.id !== q.id && end(x) !== end(q) && (x.choice_figures || x.choices[x.answer] !== q.choices[q.answer]));
+    const same = other.filter((x) => x.variant === q.variant);
+    if (same.length) return pick(same);
+    const far = (x) => Math.abs(x.animation.steps.length - q.animation.steps.length);   // the most similar story
+    const least = Math.min(...other.map(far));
+    return pick(other.filter((x) => far(x) === least)) || null;
+}
+let example = null;              // the example of the question on the screen
+async function prepareExample(q) {
+    example = null;
+    $("example-btn").hidden = true;
+    const e = await exampleFor(q).catch(() => null);
+    if (session[pos] !== q) return;
+    example = e;
+    $("example-btn").hidden = !e || !$("feedback").hidden;
+}
+function playAnimation(q, title) {
+    stopAnimation();
+    $("animation-title").textContent = title;
+    $("animation").hidden = false;
+    animation = Animate.mount($("animation-box"), q.animation);
+    $("animation").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
 // ------------------------------------------------------------------ teaching page
 const teachPages = new Map();
 async function openTeach() {
@@ -641,10 +690,16 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("teach")
 
 // ------------------------------------------------------------------ start
 $("teach-btn").onclick = openTeach;
+// Before answering it is a hint: the answer is saved with hinted = true.
+$("example-btn").onclick = () => {
+    if (!$("feedback").hidden || !example) return;
+    hinted = true;
+    playAnimation(example, EXAMPLE_TITLE);
+};
 $("next").onclick = next;
 $("skip").onclick = skip;
 $("check").onclick = check;
-$("hint-btn").onclick = () => { if ($("feedback").hidden && !hinted) showHint(); };
+$("hint-btn").onclick = () => { if ($("feedback").hidden && $("hint").hidden) showHint(); };
 $("quit").onclick = () => (results.length ? finish() : (show("who"), renderProfiles(), clearProfileUrl()));
 $("again").onclick = () => start(profile);
 // Keep practising: back to the same session, at the next question if this one was answered.
