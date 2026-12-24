@@ -617,7 +617,7 @@ function finish() {
 
 // ------------------------------------------------------------------ animated solution (animate.js, kangaroo/anim.py)
 let animation = null;
-const EXAMPLE_TITLE = "This is not your question, but one like it. Watch how it works, then try yours!";
+const EXAMPLE_TITLE = "This is not your question, but one like it. Click Next to see how it works, then try yours!";
 function stopAnimation() {
     animation?.stop();
     animation = null;

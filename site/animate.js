@@ -1,9 +1,10 @@
 // Plays an animated solution (kangaroo/anim.py): actors with a state, steps with a caption and phases of moves.
-// The state after every step is worked out first, so Back, Next and Play again only jump between known states.
+// The child clicks through the steps: Next shows the next one (its moves run once), Previous goes back at once.
+// Nothing plays by itself. The state after every step is worked out first, so the buttons jump between known states.
 "use strict";
 
 const Animate = (() => {
-    const NS = "http://www.w3.org/2000/svg", PHASE = 900;
+    const NS = "http://www.w3.org/2000/svg", PHASE = 600, FASTER = 0.65;
     const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
     const ease = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
     const node = (tag, attrs, parent) => {
@@ -122,49 +123,37 @@ const Animate = (() => {
             bar.append(b);
             return b;
         };
-        let at = 0, playing = true, frame = 0, timer = 0;
+        let at = 0, frame = 0;
         const last = scene.steps.length - 1;
-        const halt = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
-        function rest() {                                   // a step is finished: time to read, then the next one
-            draw(starts[at + 1]);
-            if (at === last) playing = false;
-            buttons();
-            if (playing) timer = setTimeout(() => run(at + 1), 900 + 40 * scene.steps[at].say.length);
-        }
-        function run(i) {
+        const halt = () => cancelAnimationFrame(frame);
+        function show(i) {                                  // the caption and the finished picture of a step
             halt();
             at = i;
             say.textContent = scene.steps[i].say;
-            buttons();
-            const phases = scene.steps[i].do;
+            back.disabled = at === 0;
+            next.disabled = at === last;
+            draw(starts[i + 1]);
+        }
+        function run(i) {                                   // the same, but its moves are played first
+            show(i);
+            const phases = scene.steps[i].do, ms = scene.steps[i].ms * FASTER || PHASE;
+            if (still() || !phases.length) return;
             draw(starts[i]);
-            if (still() || !phases.length) return rest();
             let k = 0, from = starts[i], t0 = null;
             const tick = (now) => {
                 t0 ??= now;
-                const t = Math.min(1, (now - t0) / (scene.steps[i].ms || PHASE));
-                const s = during(from, phases[k], ease(t));
-                draw(s);
+                const t = Math.min(1, (now - t0) / ms);
+                draw(during(from, phases[k], ease(t)));
                 if (t === 1) {
                     from = during(from, phases[k], 1); k++; t0 = null;
-                    if (k === phases.length) return rest();
+                    if (k === phases.length) return;
                 }
                 frame = requestAnimationFrame(tick);
             };
             frame = requestAnimationFrame(tick);
         }
-        const back = button("Back", () => { playing = false; run(Math.max(0, at - 1)); });
-        const play = button("Pause", () => {
-            if (playing) { playing = false; halt(); draw(starts[at + 1]); buttons(); return; }
-            playing = true;
-            run(at === last ? 0 : at + 1);
-        });
-        const next = button("Next", () => { playing = false; run(Math.min(last, at + 1)); });
-        function buttons() {
-            back.disabled = at === 0;
-            next.disabled = at === last;
-            play.textContent = playing ? "Pause" : at === last ? "Play again" : "Play";
-        }
+        const back = button("Previous", () => show(Math.max(0, at - 1)));
+        const next = button("Next", () => run(Math.min(last, at + 1)));
         box.append(say, bar);
         run(0);
         return { stop: halt };

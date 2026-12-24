@@ -24,7 +24,7 @@ META = {
     "topics": ["spatial", "geometry"],
     "keywords": ["paper folding", "fold and cut"],
     "sticker": ("❄️", "Snowflake cutter"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 Q = 4.0                     # the folded square is [0, Q] x [0, Q]; the paper is [-Q, Q] x [-Q, Q]
@@ -267,6 +267,37 @@ def animate(corner, kind, s, end):
     return sc.data
 
 
+def animate_refold(polys):
+    """Fold an impossible design back up: do its red parts come from one cut through all four layers?"""
+    sc = anim.Scene(2 * Q, 2 * Q, scale=32)
+    red = {n: [] for n in LAYERS}
+    for poly in polys:
+        mx, my = sum(x for x, _ in poly) / len(poly), sum(y for _, y in poly) / len(poly)
+        n = next(n for n, (sx, sy) in LAYERS.items() if sx * mx > 0 and sy * my > 0)
+        sx, sy = LAYERS[n]
+        red[n].append([(sx * x, sy * y) for x, y in poly])
+    for n, (sx, sy) in LAYERS.items():
+        sc.actor("p" + n, [anim.poly([(0, 0), (Q, 0), (Q, Q), (0, Q)], fill="#d1d1d1")], x=Q, y=Q, sx=sx, sy=sy)
+    for n, (sx, sy) in LAYERS.items():
+        if red[n]:
+            sc.actor("c" + n, [anim.poly(*red[n], fill="#e0564a")], x=Q, y=Q, sx=sx, sy=sy)
+    have = {a["id"] for a in sc.data["actors"]}
+    cut = [n for n in LAYERS if red[n]]
+    sc.step("Let's test a design that cannot be made. The red parts are its holes. Fold the paper up again and see where they land!")
+    sc.step("The first fold: the left half goes over to the right.", [anim.move([a for a in LEFT if a in have], sx=1)])
+    sc.step("The second fold: the bottom half goes up.", [anim.move([a for a in LOW if a in have], sy=1)])
+    places = {design_key([q]) for ps in red.values() for q in ps}
+    if len(cut) == 4:
+        assert len(places) == 2
+        sc.step("There is red at two corners of the small square. That needs two cuts, but we make only one. Impossible!")
+    else:
+        assert len(places) == 1
+        sc.step(f"All the red is at one corner, but only {len(cut)} of the 4 layers {'has' if len(cut) == 1 else 'have'} a red part. "
+                "One cut goes through all 4 layers. Impossible!")
+    sc.ending(sorted((n, sorted(map(tuple, q))) for n in cut for q in red[n]))
+    return sc.data
+
+
 def animate_pieces(corner, kind, s):
     """Which red bits belong together? Open the red part with the paper, then pull the separate pieces apart."""
     sc = _folded_scene(corner, kind, s, margin=44)
@@ -359,7 +390,8 @@ def which_cannot(rng, harder):
     choices = Choices([f"design {c}" for c in "ABCDE"], {i: "miss how one cut, copied four times, makes this design" for i in range(5) if i != k})
     return Question(text=text, figure=fold_strip(), after_figure=after, choices=choices, answer=k,
                     choice_figures=[design_pic(p) for p in pics], solution=sol,
-                    check=lambda i: not can_make(pics[i]))
+                    check=lambda i: not can_make(pics[i]),
+                    animation=animate_refold(bad))
 
 
 @variant(difficulty=1, rungs=("easier", "easier"),

@@ -38,3 +38,60 @@ def slab(cells, colours=WHITE, width=1.0):
                 else:
                     runs.append((fill, [poly]))
     return [anim.poly(*polys, fill=fill, width=width) for fill, polys in runs]
+
+
+class Apart:
+    """The block as 27 parts (8 corners, 12 edges, 6 faces, the inside) that can be pulled apart."""
+
+    def __init__(self, a, b, c, bottom=True):
+        """bottom: is it painted underneath too?"""
+        self.size, self.gap = (a, b, c), 0.45 * max(a, b, c) ** 0.5
+        g = self.gap
+        W, H = a + DX * b + 2 * g * (1 + DX), c + DY * b + 2 * g * (1 + DY)
+        self.sc = sc = anim.Scene(W, H, scale=min(46, 420 / W, 330 / H), margin=8)
+        ox, oy = g * (1 + DX), g * (1 + DY)
+        self.parts = {}
+        cut = lambda n: [(0, 1), (1, n - 1), (n - 1, n)]                                          # noqa: E731
+        paint = {"front": "#8fb4dc", "top": "#b5d0ec", "side": "#6691bf"}
+        bare = {"front": "#fff", "top": "#f1f1f1", "side": "#ddd8cf"}
+
+        def fill(face, cell):
+            x, y, z = cell
+            return (paint if {"front": y == 0, "top": z == c - 1, "side": x == a - 1}[face] else bare)[face]
+        for j in (2, 1, 0):
+            for i in (0, 1, 2):
+                for k in (0, 1, 2):
+                    (x0, x1), (y0, y1), (z0, z1) = cut(a)[i], cut(b)[j], cut(c)[k]
+                    cells = {(x, y, z) for x in range(x0, x1) for y in range(y0, y1) for z in range(z0, z1)}
+                    if cells:
+                        name = f"p{i}{j}{k}"
+                        self.parts[name] = ((i, j, k), len(cells))
+                        sc.actor(name, slab(cells, fill), x=ox, y=oy)
+        self.bottom = bottom
+
+    def painted(self, name):
+        (i, j, k), _ = self.parts[name]
+        return (i != 1) + (j != 1) + (k == 2 or k == 0 and self.bottom)
+
+    def pull(self):
+        g = self.gap
+        return [anim.move(p, by=((i - 1) * g + DX * (j - 1) * g, (k - 1) * g + DY * (j - 1) * g))
+                for p, ((i, j, k), _) in self.parts.items()]
+
+    def only(self, keep):
+        """Everything else gets pale."""
+        keep = set(keep)
+        return [anim.move([p for p in self.parts if p in keep], o=1), anim.move([p for p in self.parts if p not in keep], o=0.1)]
+
+    def named(self, test):
+        return [p for p, (at_, _) in self.parts.items() if test(*at_)]
+
+    def count(self, names):
+        return sum(self.parts[p][1] for p in names)
+
+
+def start_apart(n, bottom=True, say="The big cube is painted on the outside. Now pull it apart: the new faces inside have no paint."):
+    """A painted cube (n) or brick ((a, b, c)) after its first step: pulled apart."""
+    s = Apart(*(n if isinstance(n, tuple) else (n, n, n)), bottom)
+    s.sc.step(say, s.pull(), ms=1500)
+    return s

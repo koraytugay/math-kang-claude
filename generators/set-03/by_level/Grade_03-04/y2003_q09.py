@@ -11,6 +11,7 @@ of the two ends, so every side length drops by 2 (not by 1). Children subtract 1
 or count only what they see.
 """
 from kangaroo import Question, anim, numeric_choices, value_check, variant
+from kangaroo.cubeanim import start_apart
 from kangaroo.cubes import DX, DY, buried, draw_cubes, exposed_faces
 from kangaroo.solve import only
 
@@ -20,7 +21,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "hidden cubes inside"],
     "sticker": ("🎁", "Hidden cube hunter"),   # earned when this skill is solid (website)
-    "version": 6,
+    "version": 7,
 }
 
 NAMES = ["Chris", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -100,6 +101,47 @@ def animate(a, b, c, layers=1, red=False):
     if red:
         say += f" All the cubes were {a} × {b} × {c} = {total}, so red: {total} − {blue} = {total - blue}."
     sc.step(say)
+    return sc.data
+
+
+def animate_painted(n, k, ans):
+    """Pull the painted cube apart and keep only the small cubes with k painted faces."""
+    s = start_apart(n)
+    keep = [p for p in s.parts if s.painted(p) == k]
+    assert s.count(keep) == ans
+    m = n - 2
+    where, sums = {
+        3: ("3 painted faces: these small cubes sit at the corners.", "A cube always has 8 corners: 4 at the top and 4 at the bottom."),
+        2: ("2 painted faces: these small cubes sit on the edges, between two corners.",
+            f"Without its 2 corners, an edge has {n} - 2 = {m}. There are 12 edges: 12 × {m} = {ans}."),
+        1: ("1 painted face: these small cubes sit in the middle of each side.", f"The middle of one side is {m} × {m} = {m * m}. There are 6 sides: 6 × {m * m} = {ans}."),
+        0: ("No paint: these small cubes are inside, where no paint reaches.", f"Every length is 2 shorter inside: {m} × {m} × {m} = {ans}.")}[k]
+    s.sc.step(where, s.only(keep))
+    s.sc.step(sums)
+    s.sc.ending(f"{n} {k}")
+    return s.sc.data
+
+
+def animate_deep(a, b, c):
+    """Put blue layers one behind the other until all blue cubes are used, then the red front and back."""
+    out = 1.2
+    sc = anim.Scene(a + DX * b + 2 * out, c + DY * b + 2 * out, scale=min(34, 330 / (a + DX * b + 2 * out)), margin=12)
+    at = {"x": out, "y": out}
+    layer = lambda y: {(x, y, z) for x in range(1, a - 1) for z in range(1, c - 1)}                                      # noqa: E731
+    wall = lambda y: {(x, y, z) for x in range(a) for z in range(c)}                                                     # noqa: E731
+    sc.actor("back", _slab(wall(b - 1), RED), x=out + 0.8, y=out + 0.7, o=0)
+    for y in range(b - 2, 0, -1):
+        sc.actor(f"b{y}", _slab(layer(y), BLUE), **at, o=0)
+    sc.actor("front", _slab(wall(0), RED), x=out - 0.9, y=out - 0.8, o=0)
+    one, inner = (a - 2) * (c - 2), (a - 2) * (b - 2) * (c - 2)
+    sc.step(f"The brick is {a} long and {c} tall. The blue part inside is 2 shorter each way: {a - 2} long and {c - 2} tall. "
+            f"One blue layer has {a - 2} × {c - 2} = {one} cubes.", [anim.move("b1", o=1)])
+    for y in range(2, b - 1):
+        sc.step(f"One more blue layer behind it: {y} × {one} = {one * y} blue cubes.", [anim.move(f"b{y}", o=1)])
+    k = b - 2
+    sc.step(f"All {inner} blue cubes are used now. That makes {k} blue layer{'' if k == 1 else 's'}.")
+    sc.step(f"Add the red layer at the back and the red layer at the front: {k} + 2 = {b}. The brick is {b} deep.",
+            [anim.move("back", o=1)], [anim.move("front", o=0.45)])
     return sc.data
 
 
@@ -190,7 +232,8 @@ def painted(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
     return Question(text=text, figure=_pic(n, n, n), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
-                    check=value_check(choices, sum(exposed_faces(q, box(n, n, n)) == k for q in box(n, n, n))))
+                    check=value_check(choices, sum(exposed_faces(q, box(n, n, n)) == k for q in box(n, n, n))),
+                    animation=animate_painted(n, k, ans))
 
 
 @variant(difficulty=2,
@@ -215,7 +258,8 @@ def how_deep(rng, harder):
                 (lay, "give the size of one blue layer"), (inner, "give the number of blue cubes")]
     choices, ai = numeric_choices(b, mistakes, rng, lo=1)
     return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, only(d for d in range(1, 30) if buried(box(a, d, c)) == inner)))
+                    check=value_check(choices, only(d for d in range(1, 30) if buried(box(a, d, c)) == inner)),
+                    animation=animate_deep(a, b, c))
 
 
 @variant(difficulty=3,
