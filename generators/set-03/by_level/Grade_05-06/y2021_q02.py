@@ -18,7 +18,7 @@ from fractions import Fraction
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, text_choices, value_check
 
 META = {
@@ -29,7 +29,7 @@ META = {
     "keywords": ["mixing paint", "parts of a mixture", "same colour"],
     "sticker": ("🪣", "Paint mixer"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 PAINT = {"green": colors.Color(0.2, 0.6, 0.3), "blue": colors.Color(0.2, 0.4, 0.8),
@@ -67,6 +67,90 @@ def intro(rng, colour):
             f"white paint.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+TINT = {"green": "#4fae66", "blue": "#4f86dc", "red": "#e0605a"}
+
+
+def _pots(ms, colour, k):
+    """Every mixture as a pot: the parts of colour in a row, the white parts still in a heap above them. Then the
+    white parts are shared out: k under each part of colour. Returns the scene, the rows of moves, the extra parts."""
+    wide = [max(m[0], 1) for m in ms]
+    gap = 1.0
+    W = sum(wide) + gap * (len(ms) - 1)
+    heap = [-(-m[1] // w) for m, w in zip(ms, wide)]
+    deep = max(max(-(-m[1] // m[0]) for m in ms), k)
+    H = deep + 1 + 0.5 + max(heap)
+    sc = anim.Scene(W, H, scale=min(34, 440 / W, 330 / H), margin=10)
+    rounds, x, left, holes = {}, 0, [], []
+    for i, ((g, w), wd) in enumerate(zip(ms, wide)):
+        for c in range(g):
+            sc.actor(f"g{i}_{c}", [anim.rect(0, 0, 1, 1, fill=TINT[colour], width=1)], x=x + c, y=deep)
+        for n in range(w):
+            sc.actor(f"w{i}_{n}", [anim.rect(0, 0, 1, 1, fill="#ffffff", width=1)], x=x + n % wd, y=deep + 1.5 + n // wd)
+            rounds.setdefault(n // g, []).append(anim.move(f"w{i}_{n}", x=x + n % g, y=deep - 1 - n // g))
+            if n >= g * k:
+                left.append(f"w{i}_{n}")
+        for n in range(w, g * k):
+            holes.append(sc.actor(f"h{i}_{n}", [anim.rect(0.12, 0.12, 0.76, 0.76, fill="#ffb3aa", width=1)], x=x + n % g, y=deep - 1 - n // g, o=0))
+        x += wd + gap
+    return sc, [rounds[t] for t in sorted(rounds)], left, holes
+
+
+def animate_share(ms, colour, k, odd=None, word=None):
+    """Share the white parts between the parts of colour in every mixture. odd: the mixture that is different."""
+    sc, rounds, left, holes = _pots(ms, colour, k)
+    sc.step(f"Every mixture has its {colour} parts in a row, and its white parts lie above them.")
+    sc.step(f"Share the white parts: every {colour} part gets one, then another one, as long as there are any.", *rounds)
+    if odd is None:
+        sc.step(f"Everywhere there are {k} white parts for each {colour} part. So all the mixtures have the same colour!")
+    else:
+        g, w = ms[odd]
+        few = w < g * k
+        sc.step(f"Almost everywhere there are {k} white parts for each {colour} part. But one mixture has one white part too {'few' if few else 'many'} (red).",
+                [anim.move(holes, o=1)] if few else [anim.move(left, f="#ffb3aa")])
+        sc.step(f"{'Less' if few else 'More'} white makes the paint {'darker' if few else 'lighter'}. So the mixture with {parts(g, colour)} and {parts(w, 'white')} is " + (f"the {word} one." if word else "different."))
+    sc.ending(f"{ms} {word}")
+    return sc.data
+
+
+def animate_copies(k, g, colour):
+    """g parts of colour, each with its own k parts white."""
+    H = k + 1
+    sc = anim.Scene(1 + 1.2 + g * 1.25, H, scale=min(44, 440 / (2.2 + g * 1.25), 300 / H), margin=10)
+
+    def column(name, x, o):
+        sc.actor(f"{name}g", [anim.rect(0, 0, 1, 1, fill=TINT[colour], width=1.2)], x=x, y=k, o=o)
+        return [sc.actor(f"{name}{n}", [anim.rect(0, 0, 1, 1, fill="#ffffff", width=1.2)], x=x, y=k - 1 - n, o=o) for n in range(k)]
+    column("a", 0, 1)
+    more = [column(f"c{i}_", 2.2 + i * 1.25, 0) for i in range(g)]
+    sc.step(f"The right mixture: 1 part {colour} has {k} parts white.")
+    sc.step(f"Now take {g} parts {colour}.", [anim.move([f"c{i}_g" for i in range(g)], o=1)])
+    sc.step(f"Each of them needs its own {k} parts white. Then every column looks just like the first one: the same colour.", *[[anim.move(c, o=1)] for c in more])
+    sc.step(f"White parts: {g} × {k} = {g * k}.")
+    return sc.data
+
+
+def animate_compare(ms, colour, best, same_colour, word):
+    """One row for each mixture; the parts that are equal everywhere stand on the left."""
+    long_ = max(sum(m) for m in ms)
+    sc = anim.Scene(long_ + 0.4, 1.35 * len(ms), scale=min(34, 440 / (long_ + 0.4)), margin=10)
+    for i, (g, w) in enumerate(ms):
+        y = 1.35 * (len(ms) - 1 - i) + 0.15
+        sc.actor(f"b{i}", [anim.rect(-0.12, -0.12, g + w + 0.24, 1.24, fill="#ffd66b", width=0)], x=0.2, y=y, o=0)
+        first = (g, TINT[colour]) if same_colour else (w, "#ffffff")
+        other = (w, "#ffffff") if same_colour else (g, TINT[colour])
+        sc.actor(f"r{i}", [anim.poly(*[anim.rect(t, 0, 1, 1)["polys"][0] for t in range(first[0])], fill=first[1], width=1)], x=0.2, y=y)
+        sc.actor(f"o{i}", [anim.poly(*[anim.rect(t, 0, 1, 1)["polys"][0] for t in range(other[0])], fill=other[1], width=1)], x=0.2 + first[0], y=y, o=0)
+    fixed = ms[0][0] if same_colour else ms[0][1]
+    sc.step(f"Every mixture has {parts(fixed, colour if same_colour else 'white')}. That is the same everywhere.")
+    sc.step(f"Only the {'white' if same_colour else colour} parts are different.", [anim.move([f"o{i}" for i in range(len(ms))], o=1)])
+    dark = word == "darkest"
+    n = ms[best][1 if same_colour else 0]
+    sc.step((f"White makes the paint lighter. So the {word} one has the {'fewest' if dark else 'most'} white parts: {n}." if same_colour else
+             f"The {word} one has the {'most' if dark else 'fewest'} {colour} parts: {n}."), [anim.move(f"b{best}", o=1)])
+    return sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="When one colour stays the same in every mixture, look at how the other one changes.")
 def one_changes(rng, harder):
@@ -93,7 +177,8 @@ def one_changes(rng, harder):
         sol = (f"All the mixtures have {parts(fixed, 'white')}. The {word} one has the "
                f"{'most' if dark else 'fewest'} parts {colour}: {best[0]}.")
     target = (max if dark else min)(share(m) for m in ms)
-    return Question(text=text, choices=Choices([mix(m, colour) for m in ms], lab), answer=ai, solution=sol,
+    scene = animate_compare(ms, colour, ai, same_colour, word)
+    return Question(animation=scene, text=text, choices=Choices([mix(m, colour) for m in ms], lab), answer=ai, solution=sol,
                     check=lambda i: share(ms[i]) == target)
 
 
@@ -115,7 +200,8 @@ def how_much_white(rng, harder):
             f"How many parts white are needed with {g} parts {colour} to get exactly the same colour?")
     sol = f"Each part {colour} needs {k} parts white. {g} parts {colour} need {g} × {k} = {right} parts white."
     need = next(w for w in range(1, 200) if share((g, w)) == share((1, k)))
-    return Question(text=text, figure=bar((1, k), colour), choices=choices, answer=ai, solution=sol,
+    scene = animate_copies(k, g, colour)
+    return Question(animation=scene, text=text, figure=bar((1, k), colour), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, need))
 
 
@@ -144,7 +230,8 @@ def same_as(rng, harder):
             "Which mixture gives exactly the same colour?")
     sol = (f"There must be {k} parts white for each part {colour}. {g} parts {colour} need {g} × {k} = {g * k} "
            f"parts white.")
-    return Question(text=text, figure=bar((1, k), colour), choices=choices, answer=ai, solution=sol,
+    scene = animate_copies(k, g, colour)
+    return Question(animation=scene, text=text, figure=bar((1, k), colour), choices=choices, answer=ai, solution=sol,
                     check=lambda i: share(by_label[choices[i]]) == ratio)
 
 
@@ -194,7 +281,8 @@ def contest_like(rng, harder, dark):
         top = max(s) if dark else min(s)
         return i < 4 and s[i] == top and s.count(top) == 1
 
-    return Question(text=text, choices=Choices([mix(m, colour) for m in ms] + [last], lab), answer=ai,
+    scene = animate_share(ms, colour, k, None if equal else ai, word)
+    return Question(animation=scene, text=text, choices=Choices([mix(m, colour) for m in ms] + [last], lab), answer=ai,
                     solution=sol, check=check)
 
 
@@ -235,5 +323,6 @@ def odd_one_out(rng, harder):
         s = [share(m) for m in ms]
         return s.count(s[i]) == 1
 
-    return Question(text=text, choices=Choices([mix(m, colour) for m in ms], lab), answer=ai, solution=sol,
+    scene = animate_share(ms, colour, k, ai)
+    return Question(animation=scene, text=text, choices=Choices([mix(m, colour) for m in ms], lab), answer=ai, solution=sol,
                     check=check)

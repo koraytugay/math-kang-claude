@@ -22,7 +22,7 @@ from math import gcd
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant, warmup
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2024 Q19",
@@ -30,7 +30,7 @@ META = {
     "topics": ["patterns", "counting", "arithmetic"],
     "keywords": ["two repeating patterns", "shirts and cards"],
     "sticker": ("👕", "Pattern mixer"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 # Black-and-white printing: T-shirt patterns and card shapes instead of colours.
@@ -157,6 +157,122 @@ def table_pic(p1, p2, n, mark=(), block=None, scale=21):
     return f.drawing()
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+class _Flat:
+    """Takes the drawing calls of `shape` and keeps the shapes for an animation."""
+
+    def __init__(self):
+        self.shapes = []
+
+    def poly(self, pts, fill=None, width=1):
+        self.shapes.append(anim.poly(pts[::-1], fill="#222222", width=0.5))
+
+    def circle(self, x, y, r, fill=None, width=1):
+        self.poly(anim.disc(x, y, r))
+
+    def rect(self, x, y, w, h, fill=None, width=1):
+        self.poly([(x, y), (x, y + h), (x + w, y + h), (x + w, y)])
+
+
+def _shirt_shapes(kind):
+    body = [(-0.2, 0.32), (0.2, 0.32), (0.42, 0.14), (0.3, -0.02), (0.22, 0.05), (0.22, -0.34), (-0.22, -0.34), (-0.22, 0.05), (-0.3, -0.02), (-0.42, 0.14)]
+    out = [anim.poly(body, fill="#333333" if kind == "black" else "#ffffff", width=1.2)]
+    if kind == "striped":
+        out.append(anim.poly(*[anim.rect(-0.22, y, 0.44, 0.07)["polys"][0] for y in (-0.26, -0.1, 0.06)], fill="#333333", width=0))
+    elif kind == "dotted":
+        out.append(anim.poly(*[anim.disc(a, b, 0.045, 10) for a in (-0.11, 0.11) for b in (-0.22, -0.04, 0.14)], fill="#333333", width=0))
+    return out
+
+
+class Blocks:
+    """The first children as a table, one row for every block in which both patterns run through once."""
+
+    def __init__(self, p1, p2, n):
+        self.L, self.p1, self.p2 = lcm(len(p1), len(p2)), p1, p2
+        L = self.L
+        self.rows = max(1, min(-(-n // L), 3 if L <= 6 else 2))
+        self.shown = min(n, self.rows * L)
+        self.sc = sc = anim.Scene(L, self.rows * 2.9 - 0.2, scale=min(44, 450 / L, 330 / (self.rows * 2.9)), margin=8)
+        for i in range(self.shown):
+            x, y = i % L, (self.rows - 1 - i // L) * 2.9
+            sc.actor(f"m{i}", [anim.rect(0.04, 0, 0.92, 2.7, fill="#ffffff", width=0.8), anim.text(0.5, 2.35, i + 1, 15)], x=x, y=y)
+            sc.actor(f"s{i}", _shirt_shapes(p1[i % len(p1)]), x=x + 0.5, y=y + 1.45, o=0)
+            f = _Flat()
+            shape(f, 0, 0, 0.3, p2[i % len(p2)])
+            sc.actor(f"c{i}", f.shapes, x=x + 0.5, y=y + 0.5, o=0)
+
+    def fill(self):
+        a, b, L, sh = len(self.p1), len(self.p2), self.L, self.shown
+        wave = lambda k, m: [[anim.move([f"{k}{i}" for i in range(j, min(j + m, sh))], o=1)] for j in range(0, sh, m)]       # noqa: E731
+        self.sc.step(f"Write down the first children. The T-shirts come again after every {a}.", *wave("s", a), ms=300)
+        self.sc.step(f"The cards come again after every {b}.", *wave("c", b), ms=300)
+        tail = f" (not only after {a} × {b} = {a * b})" if L < a * b else ""
+        self.sc.step(f"After {L} children both patterns start again together{tail}. So every row of {L} children looks the same."
+                     if self.rows > 1 else f"After {L} children both patterns start again together{tail}.")
+
+    def light(self, numbers, colour="#a9dfa9"):
+        idx = [k - 1 for k in numbers if k <= self.shown]
+        return [anim.move([f"m{i}" for i in idx], f=colour)] if idx else []
+
+
+def animate_match(p1, p2, n, x, y, kth=None):
+    """Count the children with T-shirt x and card y; or find the number of the kth one."""
+    b = Blocks(p1, p2, n)
+    L, sc = b.L, b.sc
+    b.fill()
+    hits = positions(p1, p2, n, x, y)
+    first = [k for k in hits if k <= L]
+    say = f"We look for a {x} T-shirt with a {y} card. "
+    if not hits:
+        sc.step(say + f"In the whole block of {L} there is none! And all the other blocks are the same: 0 children.")
+        return sc.data
+    sc.step(say + f"In the first block it is child {first[0]} (green), and in every block there is one.", *[b.light([k]) for k in hits if k <= b.shown])
+    if kth:
+        sc.step(f"From one to the next it is always {L} more: {hits[0]}, {hits[1]}, {hits[2]}, ...")
+        sc.step(f"Number {kth} comes {kth - 1} blocks after the first one: {hits[0]} + {kth - 1} × {L} = {hits[kth - 1]}.")
+        return sc.data
+    full, rest = divmod(n, L)
+    if rest:
+        sc.step(f"How many blocks? {n} = {full} × {L} + {rest}. The {full} full blocks give {full} children.")
+        extra = len(hits) - full
+        sc.step(f"{rest} children are left over: the first {rest} of one more block. " + (f"Child {first[0]} of that block is there too. So {full} + 1 = {len(hits)}." if extra else f"The right one is not there. So {len(hits)}."))
+    else:
+        sc.step(f"How many blocks? {n} ÷ {L} = {full}. So there are {len(hits)} children.")
+    return sc.data
+
+
+def animate_number(p1, p2, n, k):
+    """What does child k wear? The same as a child of the first block."""
+    b = Blocks(p1, p2, n)
+    L = b.L
+    b.fill()
+    same = (k - 1) % L + 1
+    q = (k - same) // L
+    b.sc.step(f"Child {k}: take away whole blocks of {L}. {k} - {q} × {L} = {same}.")
+    b.sc.step(f"So child {k} looks just like child {same} (green): a {p1[(k - 1) % len(p1)]} T-shirt and a {p2[(k - 1) % len(p2)]} card.", b.light([same]))
+    return b.sc.data
+
+
+def animate_lamps(a, b, n):
+    """The seconds in a row; each lamp marks its flashes."""
+    L = lcm(a, b)
+    per = max(10, -(-2 * L // 3)) if L <= 15 else 15
+    rows = -(-2 * L // per)
+    sc = anim.Scene(per, rows * 1.9 - 0.2, scale=min(42, 450 / per), margin=8)
+    for t in range(1, 2 * L + 1):
+        x, y = (t - 1) % per, (rows - 1 - (t - 1) // per) * 1.9
+        sc.actor(f"m{t}", [anim.rect(0.04, 0, 0.92, 1.7, fill="#ffffff", width=0.8), anim.text(0.5, 1.35, t, 14)], x=x, y=y)
+        if t % a == 0:
+            sc.actor(f"a{t}", [anim.poly(anim.disc(0, 0, 0.24), fill="#ffcf33", width=1.1)], x=x + 0.5, y=y + 0.75, o=0)
+        if t % b == 0:
+            sc.actor(f"b{t}", [anim.poly(anim.disc(0, 0, 0.15), fill="#5a94e0", width=1.1)], x=x + 0.5, y=y + 0.28, o=0)
+    sc.step(f"Write down the seconds. The big lamp flashes every {a} seconds (yellow).", *[[anim.move(f"a{t}", o=1)] for t in range(a, 2 * L + 1, a)], ms=300)
+    sc.step(f"The small lamp flashes every {b} seconds (blue).", *[[anim.move(f"b{t}", o=1)] for t in range(b, 2 * L + 1, b)], ms=300)
+    sc.step(f"The first time they flash together is second {L}, then second {2 * L}: every {L} seconds.", [anim.move(f"m{L}", f="#a9dfa9")], [anim.move(f"m{2 * L}", f="#a9dfa9")])
+    sc.step(f"In {n} seconds that is {n} ÷ {L} = {n // L} times.")
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Write both patterns under the numbers until they start again together; count the matches in one block, then multiply by the blocks.")
@@ -178,7 +294,8 @@ def both_count(rng, harder):
                 (n // (a + b), f"use blocks of {a} + {b} children"), (2 * ans, "count two matches in each block"),
                 (n // a + n // b, f"add the {x} T-shirts and the {y} cards"), (n // (2 * L), "make the blocks twice as long")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_match(p1, p2, n, x, y)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(p1, p2, n, x, y)))
 
 
@@ -205,7 +322,8 @@ def leftover(rng, harder):
                 (n // b, f"count only the {y} cards"), (n // (a + b), f"use blocks of {a} + {b} children"),
                 (full + 2, "count one block too many")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_match(p1, p2, n, x, y)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, sum(1 for i in range(1, n + 1)
                                                    if p1[(i - 1) % a] == x and p2[(i - 1) % b] == y)))
 
@@ -247,7 +365,8 @@ def child_number(rng, harder):
         if (v, g) == (p1[k % a], p2[k % b]):
             return f"look at child {k + 1} instead of child {k}"
         return "count both patterns wrong"
-    return Question(text=text, choices=Choices([f"{v} T-shirt, {g} card" for v, g in opts],
+    scene = animate_number(p1, p2, n, k)
+    return Question(animation=scene, text=text, choices=Choices([f"{v} T-shirt, {g} card" for v, g in opts],
                                               {i: why(*o) for i, o in enumerate(opts) if o != right}), answer=opts.index(right),
                     solution=sol, check=walk)
 
@@ -272,7 +391,8 @@ def kth_match(rng, harder):
                 (first * m, f"multiply the first number by {m}"), (first + (m - 1) * a * b, f"use blocks of {a} × {b} children"),
                 (first + (m - 1) * (a + b), f"use blocks of {a} + {b} children"), (ans - L, "jump one block too few")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_match(p1, p2, n, x, y, kth=m)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, positions(p1, p2, n, x, y)[m - 1]))
 
 
@@ -302,7 +422,8 @@ def never_together(rng, harder):
                 (n // b, f"count only the {y} cards"), (ans + n // L, "count one more match in each block"),
                 (0, "think this pair never happens"), (n // (a * b) * 2, f"use blocks of {a * b} with two matches each")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_match(p1, p2, n, x, y)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, count(p1, p2, n, x, y)))
 
 
@@ -325,7 +446,8 @@ def lamps(rng, harder):
                 (n // b, "count the flashes of the small lamp"), (n // a + n // b, "add the flashes of both lamps"),
                 (ans + 1, "count the flash at the start too"), (ans - 1, f"forget the flash at second {n}")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_lamps(a, b, n)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, sum(1 for t in range(1, n + 1) if t % a == 0 and t % b == 0)))
 
 

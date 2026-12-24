@@ -25,7 +25,7 @@ that fit only one clue, cards nobody else can have) solves it in enough steps.
 """
 from itertools import permutations
 
-from kangaroo import Question, variant
+from kangaroo import Question, anim, variant
 from kangaroo.choices import Choices
 from kangaroo.figures import row
 from kangaroo.pictures import ICONS, picture_card
@@ -36,7 +36,7 @@ META = {
     "topics": ["logic"],
     "keywords": ["rule out cards", "only one fits", "postcard clues"],
     "sticker": ("📮", "Postcard sorter"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 SENDERS = ["Jan", "Mia", "Tom", "Ella", "Sam", "Nina"]
@@ -263,13 +263,84 @@ def ask_card(rng, pz, story, sender, asked, intro=None, ask=None):
 
     def check(i):   # brute force: in every way that fits all clues, asked gets this card
         return {s[asked] for s in solutions(cards, people, clues)} == {order[i]}
-    return Question(text=text, choices=Choices([f"card {L}" for L in "ABCDE"], card_mistakes(pz, asked, order)),
+    scene = animate_cards(pz, stop=asked)
+    return Question(animation=scene, text=text, choices=Choices([f"card {L}" for L in "ABCDE"], card_mistakes(pz, asked, order)),
                     choice_figures=[picture_card(cards[c]) for c in order], answer=ai,
                     solution=sol, check=check)
 
 
 def numbered_cards(cards):
     return row([picture_card(c, label=str(i + 1)) for i, c in enumerate(cards)], gap=10)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+EMOJI = {"sun": "☀️", "moon": "🌙", "star": "⭐", "heart": "❤️", "flower": "🌼"}
+
+
+def _one_by_one(cards, people, clues):
+    """Settle one friend at a time, also when a clue is left out: [(person, card, cards still possible for them, how)]."""
+    dom = {p: {c for c in range(len(cards)) if clues[p] is None or fits(clues[p], cards[c])} for p in people}
+    left, taken, out = list(people), set(), []
+    while left:
+        found = [(len(dom[p]), left.index(p), p, next(iter(dom[p] - taken)), "single") for p in left if len(dom[p] - taken) == 1]
+        if not found and len(left) == len(cards) - len(taken):
+            for c in set(range(len(cards))) - taken:
+                who = [p for p in left if c in dom[p]]
+                if len(who) == 1:
+                    found.append((9, left.index(who[0]), who[0], c, "only"))
+        if not found:                                                    # not needed for our puzzles
+            found = [(9, 0, left[0], solutions(cards, people, clues)[0][left[0]], "try")]
+        _, _, p, c, how = min(found)
+        out.append((p, c, sorted(dom[p]), how, set(taken)))
+        taken.add(c)
+        left.remove(p)
+    return out
+
+
+def animate_cards(pz, stop=None, spare=None, ask=None):
+    """Give the cards out one by one. stop: the friend asked for; spare: whose clue is left out; ask: card or left."""
+    cards, people, clues = pz["cards"], pz["people"], dict(pz["clues"])
+    if spare:
+        clues[spare] = None
+    sc = anim.Scene(5 * 2.3 - 0.2, 3.1, scale=39, margin=8)
+    x = [2.3 * i for i in range(5)]
+    for i, card in enumerate(cards):
+        n = len(card)
+        spots = [(1.05, 1.0)] if n == 1 else [(0.55, 1.0), (1.55, 1.0)] if n == 2 else [(0.55, 1.45), (1.55, 1.45), (1.05, 0.55)] if n == 3 else [(0.55, 1.45), (1.55, 1.45), (0.55, 0.55), (1.55, 0.55)]
+        sc.actor(f"c{i}", [anim.rect(0, 0, 2.1, 2.0, fill="#ffffff", width=1.5)] + [anim.text(a, b, EMOJI[k], 24) for k, (a, b) in zip(card, spots)], x=x[i], y=1.0)
+    who = {c: p for p, c in pz["truth"].items()}
+    for i in range(5):
+        if i in who:
+            sc.actor(f"n{i}", [anim.text(0, 0, who[i], 17)], x=x[i] + 1.05, y=0.45, o=0)
+    if spare:
+        sc.step(f"Leave out the clue about {spare} and see if you still know every card.")
+    steps = _one_by_one(cards, people, clues)
+    before = []                                                          # the card given out last turns grey first
+    for p, c, fit, how, taken in steps:
+        clue = clues[p]
+        words = phrase(clue).replace("<b>", "").replace("</b>", "") if clue else ""
+        free = [i for i in range(5) if i not in taken]
+        may = [i for i in fit if i not in taken]
+        light = [anim.move([f"c{i}" for i in fit if i in taken], f="#f3d9b0")] if [i for i in fit if i in taken] else []
+        if how != "single":
+            say = f"This card fits no other clue. So it is for {p}."
+        elif clue is None:
+            say = f"Only one card is left. So it is for {p}, and we did not need that clue!"
+        elif len(fit) == 1:
+            say = f"{p}'s card {words}. Only one card fits (yellow)."
+        elif len(free) == 1:
+            say = f"{p} gets the last card. It {words}: right!"
+        else:
+            say = f"{p}'s card {words}. {len(fit)} cards fit, but {'one is' if len(fit) == 2 else 'the others are'} already taken. So {p} gets this one (yellow)."
+        sc.step(say, *before, [anim.move([f"c{i}" for i in may], f="#ffe27a"), *light], [anim.move(f"n{c}", o=1)])
+        before = [[anim.move(f"c{c}", o=0.55), anim.move([f"c{i}" for i in taken | {c}], f="#c4c4c4")]]
+        if p == stop and ask != "left":
+            break
+    if ask == "left":
+        spare_card = next(i for i in range(5) if i not in who)
+        sc.step("Nobody gets this card: it is left over.", *before, [anim.move(f"c{spare_card}", f="#a9dfa9")])
+    sc.ending(f"{sorted(cards)} {stop} {spare}")
+    return sc.data
 
 
 # ------------------------------------------------------------------ variants
@@ -334,7 +405,8 @@ def whose_card(rng, harder):
 
     def check(i):   # brute force: in every way that fits all clues, card k goes to this friend
         return {p for s in solutions(cards, people, clues) for p in people if s[p] == k} == {names[i]}
-    return Question(text=text, figure=numbered_cards(cards), choices=Choices(names, labels),
+    scene = animate_cards(pz, stop=right)
+    return Question(animation=scene, text=text, figure=numbered_cards(cards), choices=Choices(names, labels),
                     answer=names.index(right), solution=sol, check=check)
 
 
@@ -373,7 +445,8 @@ def card_left_over(rng, harder):
     def check(i):
         return {next(c for c in range(5) if c not in s.values())
                 for s in solutions(cards, people, clues)} == {order[i]}
-    return Question(text=text, choices=Choices([f"card {L}" for L in "ABCDE"], labels),
+    scene = animate_cards(pz, ask="left")
+    return Question(animation=scene, text=text, choices=Choices([f"card {L}" for L in "ABCDE"], labels),
                     choice_figures=[picture_card(cards[c]) for c in order], answer=ai,
                     solution=sol, check=check)
 
@@ -401,5 +474,6 @@ def clue_not_needed(rng, harder):
 
     def check(i):
         return len(solutions(cards, people, {**clues, order[i]: None})) == 1
-    return Question(text=text, figure=numbered_cards(cards), choices=choices, answer=ai,
+    scene = animate_cards(pz, spare=spare[0])
+    return Question(animation=scene, text=text, figure=numbered_cards(cards), choices=choices, answer=ai,
                     solution=sol, check=check)

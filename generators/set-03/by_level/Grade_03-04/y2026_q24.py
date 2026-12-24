@@ -18,7 +18,7 @@ from itertools import product
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2026 Q24",
@@ -28,7 +28,7 @@ META = {
     "keywords": ["sure to get", "worst luck", "drawing balls"],
     "sticker": ("🎩", "Sure-draw wizard"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 PEOPLE = ["Rachel", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Maya"]
@@ -91,6 +91,92 @@ def _list(counts):
     return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+BALL = {"red": "#e8574a", "green": "#5cb56a", "blue": "#5a94e0"}
+
+
+def animate_draws(counts, want=None):
+    """Draw with the worst luck. want: the colour to be sure of (None: every colour)."""
+    total = sum(counts.values())
+    last = want or min(counts, key=counts.get)
+    others = sorted((c for c in counts if c != last), key=lambda c: -counts[c])
+    cols = 10
+    rows = -(-(total - counts[last] + 1) // cols)
+    sc = anim.Scene(10.6, len(counts) + 0.9 + rows, scale=40, margin=8)
+    base = rows + 0.7
+    sc.actor("box", [anim.rect(0, 0, 10.6, len(counts) + 0.2, fill="#f7f0dc", width=1.3)], x=0, y=base)
+    for i, (c, n) in enumerate(counts.items()):
+        for k in range(n):
+            sc.actor(f"{c}{k}", [anim.poly(anim.disc(0, 0, 0.42), fill=BALL[c], width=1.2)], x=0.8 + k, y=base + len(counts) - 0.4 - i)
+    out = 0
+
+    def draw(c, k):
+        nonlocal out
+        x, y = 0.8 + out % cols, rows - 0.5 - out // cols
+        out += 1
+        return [anim.move(f"{c}{k}", x=x, y=y)]
+    sc.step(f"To be sure, think of the worst luck: the {last} balls come out last." if want else "To be sure of every colour, think of the worst luck: the two colours with the most balls come out first.")
+    for i, c in enumerate(others):
+        sc.step(f"{'First' if i == 0 else 'Then'} come all the {c} balls: {_plural(counts[c])}." + (f" Still no {last} one!" if i == len(others) - 1 else ""), *[draw(c, k) for k in range(counts[c])], ms=350)
+    n = total - counts[last]
+    sc.step(f"Now only {last} balls are left in the box. The next one must be {last}!", draw(last, 0))
+    sc.step((f"That is {' + '.join(str(counts[c]) for c in others)} = {n} balls and one more" if len(others) > 1 else f"That is {n} balls and one more") + f": {n + 1} balls.")
+    return sc.data
+
+
+def _row_of(sc, name, x, y, n, r, **state):
+    return [sc.actor(f"{name}{k}", [anim.poly(anim.disc(0, 0, r), fill="#c9c9c9", width=1)], x=x + k * 2.2 * r, y=y, **state) for k in range(n)]
+
+
+def animate_one_clue(want, needed, known, a, b):
+    """The last ball drawn is the wanted one; all the others are not."""
+    r = min(0.45, 10 / needed / 2.2)
+    sc = anim.Scene(2.2 * r * needed + 0.2, 1.6, scale=42, margin=10)
+    row_ = _row_of(sc, "b", r + 0.05, 0.8, needed, r)
+    sc.step(f"She must draw {needed} balls to be sure. With the worst luck only the last one is {want}.", [anim.move(row_[-1], f=BALL[want])])
+    sc.step(f"So all the balls before it are not {want}: {needed} - 1 = {needed - 1}. And these are all the {a} and {b} balls.", [anim.move(row_[-1], by=(0, 0.35))])
+    sc.step(f"{known} of them are {a}.", *[[anim.move(x, f=BALL[a])] for x in row_[:known]])
+    sc.step(f"The rest are {b}: {needed - 1} - {known} = {needed - 1 - known}.", *[[anim.move(x, f=BALL[b])] for x in row_[known:-1]])
+    return sc.data
+
+
+def animate_clues(counts, need, order, third=None, ask=None):
+    """One row of balls for each clue: the balls that are not that colour. third: the colour whose number is known."""
+    most = max(need[c] for c in order)
+    r = min(0.45, 9.4 / most / 2.2)
+    sc = anim.Scene(1.6 + 2.2 * r * most, len(order) * 1.15 + 0.2, scale=42, margin=8)
+    rows, y = {}, {c: 1.15 * (len(order) - i) - 0.5 for i, c in enumerate(order)}
+    for c in order:
+        sc.actor(f"t{c}", [anim.poly(anim.disc(0, 0, 0.42), fill=BALL[c], width=1.2), anim.poly(anim.bar((-0.4, -0.4), (0.4, 0.4), 0.13), fill="#222222", width=0)], x=0.5, y=y[c], o=0)
+        rows[c] = _row_of(sc, f"r{c}", 1.4 + r, y[c], need[c] - 1, r, o=0)
+    c = order[0]
+    sc.step(f"She needs {need[c]} balls to be sure of a {c} one. With the worst luck, {need[c]} - 1 = {need[c] - 1} balls come before it. So {need[c] - 1} balls are not {c}.",
+            [anim.move([f"t{c}", *rows[c]], o=1)])
+    sc.step("The other clue" + ("s work" if len(order) > 2 else " works") + " in the same way: " + " and ".join(f"{need[c] - 1} balls are not {c}" for c in order[1:]) + ".",
+            *[[anim.move([f"t{c}", *rows[c]], o=1)] for c in order[1:]])
+    if third:
+        k = counts[third]
+        a, b = order
+        sc.step(f"In both rows are the {k} {third} balls.", *[[anim.move(rows[c][:k], f=BALL[third])] for c in order])
+        sc.step(f"The rest of the first row is {b}: {need[a] - 1} - {k} = {counts[b]}. The rest of the second row is {a}: {need[b] - 1} - {k} = {counts[a]}.",
+                [anim.move(rows[a][k:], f=BALL[b])], [anim.move(rows[b][k:], f=BALL[a])])
+        sc.step(f"All together: {counts[a]} {a} + {counts[b]} {b} + {k} {third} = {sum(counts.values())} balls.")
+        return sc.data
+    paint = []
+    for c in order:
+        at = 0
+        for d in order:
+            if d != c:
+                paint.append([anim.move(rows[c][at:at + counts[d]], f=BALL[d])])
+                at += counts[d]
+    total = sum(counts.values())
+    sc.step("Every ball is in two of the rows. A red ball, for example, is in the row 'not green' and in the row 'not blue'.", *paint)
+    sc.step(f"So the three rows together are all the balls twice: {' + '.join(str(need[c] - 1) for c in order)} = {2 * total}. In the box there are {2 * total} ÷ 2 = {total} balls.")
+    if ask:
+        sc.step(f"{need[ask] - 1} balls are not {ask}. So {total} - {need[ask] - 1} = {counts[ask]} balls are {ask}.")
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1, rungs=("easier", "easier"),
          key_idea="To be sure, imagine the worst luck: all the balls of the other colour come out first, then one more.")
@@ -110,7 +196,8 @@ def pictured_two(rng, harder):
     mistakes = [(counts[want], f"count the {want} balls"), (counts[other], "forget the one more ball"),
                 (sum(counts.values()), "think she must draw all the balls")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
+    scene = animate_draws(counts, want)
+    return Question(animation=scene, text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, draws_needed(counts, want)))
 
 
@@ -132,7 +219,8 @@ def pictured_three(rng, harder):
                 (sum(counts.values()), "think she must draw all the balls"),
                 (max(others.values()) + 1, "count only one other colour")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
+    scene = animate_draws(counts, want)
+    return Question(animation=scene, text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, draws_needed(counts, want)))
 
 
@@ -156,7 +244,8 @@ def first_ball_sure(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     sols = {b for b in range(1, 40) if _consistent({want: 1, others[0]: known, others[1]: b}, want, needed)}
     # (the number of {want} balls does not change the answer: at least 1 ball of it must be in the box)
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_one_clue(want, needed, known, *others)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=lambda i: sols == {int(choices[i])})
 
 
@@ -193,7 +282,8 @@ def two_clues(rng, harder):
     fits = {x + y + counts[third] for x in range(1, 30) for y in range(1, 30)
             if draws_needed({c1: x, c2: y, third: counts[third]}, c1) == n1
             and draws_needed({c1: x, c2: y, third: counts[third]}, c2) == n2}
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_clues(counts, {c1: n1, c2: n2}, [c1, c2], third=third)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=lambda i: fits == {int(choices[i])})
 
 
@@ -217,7 +307,8 @@ def all_colours(rng, harder):
     mistakes = [(others, "forget the one more ball"), (sum(counts.values()), "think she must draw all the balls"),
                 (3, "think three draws are enough"), (max(counts.values()) + 1, "look at only one colour")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=3, order="asc")
-    return Question(text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
+    scene = animate_draws(counts)
+    return Question(animation=scene, text=text, figure=balls_pic(counts, rng), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, draws_all_colours(counts)))
 
 
@@ -250,7 +341,8 @@ def three_clues(rng, harder):
         box = {"red": x, "green": y, "blue": z}
         if all(draws_needed(box, c) == need[c] for c in NAMES):
             fits.add(box[ask])
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_clues(counts, need, NAMES, ask=ask)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=lambda i: fits == {int(choices[i])})
 
 
@@ -281,5 +373,6 @@ def three_clues_total(rng, harder):
         box = {"red": x, "green": y, "blue": z}
         if all(draws_needed(box, c) == need[c] for c in NAMES):
             fits.add(sum(box.values()))
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_clues(counts, need, NAMES)
+    return Question(animation=scene, text=text, choices=choices, answer=ai, solution=sol,
                     check=lambda i: fits == {int(choices[i])})

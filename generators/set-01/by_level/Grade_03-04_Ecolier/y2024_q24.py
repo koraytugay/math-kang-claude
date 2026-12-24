@@ -19,7 +19,7 @@ from itertools import permutations
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2024 Q24",
@@ -27,7 +27,7 @@ META = {
     "topics": ["logic", "counting"],
     "keywords": ["cookies on a tray", "who went first"],
     "sticker": ("🍪", "Cookie counter"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 # a cookie type is (shape, colour, size)
@@ -148,6 +148,86 @@ def _list(names, idx):
     return ", ".join(names[i] for i in idx[:-1]) + " and then " + names[idx[-1]]
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+PLAIN = ["heart-shaped", "white", "large"]
+
+
+class _Cookies:
+    """Takes the drawing calls of `cookie` and keeps the shapes for an animation."""
+
+    def __init__(self, fill):
+        self.shapes, self.colour = [], fill
+
+    def poly(self, pts, fill=None, width=1):
+        self.shapes.append(anim.poly(pts, fill=self.colour, width=1.3))
+
+    def circle(self, x, y, r, fill=None, width=1):
+        self.poly(anim.disc(x, y, r))
+
+
+def animate_cookies(tray, order, names, nums=None, who=None, ask="order", first=None):
+    """The girls take their cookies one after the other. nums: the numbers that are known (then a wrong order is
+    tried first); who: the girl asked for; ask: order | one | left | group; first: the wrong order to try."""
+    pile = sorted(tray.elements(), key=lambda t: (t[2] != "large", t[0], t[1]))
+    per = 9
+    rows = -(-len(pile) // per)
+    sc = anim.Scene(10.8, rows + 0.9 + 5.2, scale=41, margin=8)
+    base = 5.8
+    sc.actor("tray", [anim.rect(0, 0, 10.8, rows + 0.4, fill="#f7f0dc", width=1.4)], x=0, y=base)
+    home = {}
+    for i, t in enumerate(pile):
+        f = _Cookies("#5a3a22" if t[1] == "dark" else "#ffffff")
+        cookie(f, 0, t, y=-0.5)
+        home[i] = (0.95 + 1.1 * (i % per), base + rows - 0.3 - i // per)
+        sc.actor(f"c{i}", f.shapes, x=home[i][0], y=home[i][1])
+    for g in range(3):
+        sc.actor(f"p{g}", [anim.rect(0, 0, 3.5, 4.2, fill="#ffffff", width=1.3), anim.text(1.75, 4.75, f"{names[g]}: {PLAIN[g]}", 15)], x=3.65 * g, y=0)
+
+    def play(o):
+        """[(girl, how many, phase)] and the cookies that are left."""
+        left, out = list(range(len(pile))), []
+        for g in o:
+            mine = [i for i in left if pile[i][RULES[g][0]] == RULES[g][1]]
+            left = [i for i in left if i not in mine]
+            step = 0.8 if len(mine) <= 20 else 0.68
+            out.append((g, len(mine), [anim.move(f"c{i}", x=3.65 * g + 0.55 + step * (k % 4), y=3.7 - step * (k // 4)) for k, i in enumerate(mine)]))
+        return out, left
+    draw_order = [d["id"] for d in sc.data["actors"]]                    # cookies are drawn on top of the plates
+    sc.data["actors"].sort(key=lambda d: (d["id"][0] == "c", draw_order.index(d["id"])))
+    if nums:
+        known = f"{nums[0]}, {nums[1]} and {nums[2]}"
+        turns, _ = play(first)
+        got = [n for _, n, _ in turns]
+        sc.step(f"We know the numbers: {known}. Try an order: first {names[first[0]]}, then {names[first[1]]}, then {names[first[2]]}.", *[ph for _, _, ph in turns if ph], ms=1000)
+        sc.step(f"They take {got[0]}, {got[1]} and {got[2]}. That is not {known}! So this order is wrong.")
+        back = [[anim.move(f"c{i}", x=home[i][0], y=home[i][1]) for i in home]]
+    turns, left = play(order)
+    back = back if nums else []
+    for k, (g, n, ph) in enumerate(turns):
+        sc.step(f"{('Put everything back. Now ' if nums else '') + names[g] + (' goes first' if not nums else ' first') if k == 0 else 'Then ' + names[g]}: all the {PLAIN[g]} cookies{' that are still there' if k else ''}. "
+                f"{'That is' if n == 1 else 'That makes'} {n}.", *(back if k == 0 else []), *([ph] if ph else []))
+        if ask == "one" and g == who and not nums:
+            break
+    if ask == "left":
+        sc.step(f"These are not heart-shaped, not white and not large: nobody wants them. In every order {len(left)} {'is' if len(left) == 1 else 'are'} left.",
+                [anim.move(f"c{i}", by=(0, 0), hop=0.3) for i in left])
+    elif nums:
+        by_girl = {g: n for g, n, _ in turns}
+        right = ", ".join(str(n) for _, n, _ in turns)
+        if ask == "one":
+            sc.step(f"{right}: these are the right numbers. So {names[who]} took {by_girl[who]}.")
+        else:
+            sc.step(f"{right}: these are the right numbers. " + ("So this is the right order!" if ask == "order" else "Now look at the three groups."))
+    sc.ending(f"{sorted(tray.items())} {order} {who} {ask}")
+    return sc.data
+
+
+def _wrong_order(tray, order):
+    """An order to try first that does not give the right numbers."""
+    count = lambda o: sorted(sum(c.values()) for c in takes(tray, o)[0])                                                # noqa: E731
+    return next(o for o in permutations(range(3)) if count(o) != count(order))
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Go girl by girl in the right order and cross out what each one takes: a girl only gets what is still on the tray.")
@@ -174,7 +254,8 @@ def given_order(rng, harder):
         if o.index(g) != who:
             mistakes.append((sum(takes(tray, list(o))[0][o.index(g)].values()), "mix up who went before her"))
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
-    return Question(text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
+    scene = animate_cookies(tray, order, names, who=g, ask="one")
+    return Question(animation=scene, text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(simulate(tray, order)[0][who])))
 
 
@@ -197,7 +278,8 @@ def left_over(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     lefts = {len(simulate(tray, o)[1]) for o in permutations(range(3))}
     value = lefts.pop() if len(lefts) == 1 else -1
-    return Question(text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
+    scene = animate_cookies(tray, (0, 1, 2), names, ask="left")
+    return Question(animation=scene, text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
@@ -224,7 +306,8 @@ def which_order(rng, harder):
     def check(i):
         return sorted(len(x) for x in simulate(tray, opts[i])[0]) == nums
     gives = lambda o: ", ".join(map(str, sorted(sum(c.values()) for c in takes(tray, o)[0])))
-    return Question(text=text, figure=tray_pic(tray),
+    scene = animate_cookies(tray, order, names, nums, first=_wrong_order(tray, order))
+    return Question(animation=scene, text=text, figure=tray_pic(tray),
                     choices=Choices([_list(names, o) for o in opts], {i: f"miss that this order gives {gives(o)}"
                                                                       for i, o in enumerate(opts) if o != order}),
                     answer=opts.index(order), solution=sol, check=check)
@@ -255,7 +338,8 @@ def how_many_one(rng, harder):
                 if sorted(len(x) for x in simulate(tray, o)[0]) == nums]
         vals = {len(simulate(tray, o)[0][o.index(g)]) for o in fits}
         return vals.pop() if len(vals) == 1 else -1
-    return Question(text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
+    scene = animate_cookies(tray, order, names, nums, who=g, ask="one", first=_wrong_order(tray, order))
+    return Question(animation=scene, text=text, figure=tray_pic(tray), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value()))
 
 
@@ -310,5 +394,6 @@ def which_group(rng, harder):
             if sorted(len(x) for x in got_o) == nums and any(x == want for x in got_o):
                 return True
         return False
-    return Question(text=text, figure=tray_pic(tray), choices=Choices(list("ABCDE"), {i: why[o] for i, o in enumerate(opts) if o != right}),
+    scene = animate_cookies(tray, order, names, nums, ask="group", first=_wrong_order(tray, order))
+    return Question(animation=scene, text=text, figure=tray_pic(tray), choices=Choices(list("ABCDE"), {i: why[o] for i, o in enumerate(opts) if o != right}),
                     choice_figures=[draw(o) for o in opts], answer=opts.index(right), solution=sol, check=check)
