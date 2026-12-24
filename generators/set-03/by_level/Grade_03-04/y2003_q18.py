@@ -13,8 +13,9 @@ from itertools import combinations
 from kangaroo.choices import Choices
 from kangaroo import Question, variant
 from kangaroo.figures import GREY, row
+from kangaroo.fitting import fill_scene
 from kangaroo.polyomino import (can_tile, covers, draw_hole, draw_shape, neighbours, normalize,
-                                orientations, random_shape, same_shape)
+                                orientations, random_shape, same_shape, tilings)
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2003 Q18",
@@ -22,7 +23,7 @@ META = {
     "topics": ["spatial", "geometry", "counting"],
     "keywords": ["covering shapes", "pieces that fit"],
     "sticker": ("🟩", "Tile layer"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 NOTE = "The pieces may be turned and flipped over."
@@ -89,6 +90,16 @@ def _numbered_check(region, shown, labels):
     return lambda i: covers(region, [shown[int(k) - 1] for k in labels[i].split("+")])
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_fill(region, shown, good):
+    """The right pieces go into the hole; good: their numbers (0, 1, ...)."""
+    used = [(good[i], cells) for i, cells in tilings(region, [shown[k] for k in good])[0]]
+    sizes = [len(shown[k]) for k in good]
+    n = len(region)
+    return fill_scene(region, shown, used, f"The empty area has {n} squares. Under every piece you see how many squares it has.",
+                      f"Together they have {' + '.join(map(str, sizes))} = {n} squares, and they fit exactly.", sizes=True)
+
+
 @variant(difficulty=1, rungs=("easier", "easier"),
          key_idea="Turn the piece in your head and check square by square that it matches the shape of the hole.")
 def one_piece(rng, harder):
@@ -116,7 +127,10 @@ def one_piece(rng, harder):
     sol = (f"The empty area has {n} squares; all pieces do too, so look at the shape. Turn piece "
            f"{'ABCDE'[k]} and it fits exactly; each of the others has one square in a different place.")
     moved = {i: "miss that one square of this piece is in a different place" for i in range(5) if i != k}
-    return Question(text=text, figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], moved),
+    scene = fill_scene(region, shown, [(k, region)], [f"The empty area has {n} squares, and so has every piece. So look at the shape.",
+                       "Turn a piece in your head until it lies like the empty area."], "")
+    return Question(text=text, animation=scene,
+                    figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], moved),
                     answer=k, choice_figures=figs, solution=sol, check=lambda i: covers(region, [shown[i]]))
 
 
@@ -168,7 +182,9 @@ def two_pieces(rng, harder):
     sol = (f"The empty area has {n} squares. Counting squares: {sizes}. Only pieces "
            f"{good[0] + 1} and {good[1] + 1} also fit together in the right shape.")
     shown = [_show(p, rng) for p in pieces]
-    return Question(text=text, figure=_pieces_fig(region, shown), choices=labels, answer=k,
+    scene = animate_fill(region, shown, good)
+    return Question(text=text, animation=scene,
+                    figure=_pieces_fig(region, shown), choices=labels, answer=k,
                     solution=sol, check=_numbered_check(region, shown, labels))
 
 
@@ -202,7 +218,11 @@ def two_copies(rng, harder):
            f"Only two copies of piece {'ABCDE'[k]} fit together into the shape of the hole.")
     shown = [_show(o, rng) for o in opts]
     shape = {i: "check only the number of squares, not the shape" for i in range(5) if i != k}
-    return Question(text=text, figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], shape),
+    scene = fill_scene(region, [shown[k], shown[k]], tilings(region, [shown[k], shown[k]])[0],
+                       f"The empty area has {2 * n} squares, so each of the two pieces has {n}.",
+                       "Two copies of this piece fill the empty area exactly.")
+    return Question(text=text, animation=scene,
+                    figure=draw_hole(region, scale=12), choices=Choices([f"piece {c}" for c in "ABCDE"], shape),
                     answer=k, choice_figures=[draw_shape(o, scale=12, fill=GREY) for o in shown],
                     solution=sol, check=lambda i: covers(region, [shown[i], shown[i]]))
 
@@ -236,7 +256,9 @@ def three_pieces(rng, harder):
     sol = (f"The empty area has {len(region)} squares, so the three sizes must add up to {len(region)}. "
            f"Only {' + '.join(str(i + 1) for i in good)} also fit together in the right shape.")
     shown = [_show(p, rng) for p in pieces]
-    return Question(text=text, figure=_pieces_fig(region, shown), choices=labels, answer=opts.index(good),
+    scene = animate_fill(region, shown, good)
+    return Question(text=text, animation=scene,
+                    figure=_pieces_fig(region, shown), choices=labels, answer=opts.index(good),
                     solution=sol, check=_numbered_check(region, shown, labels))
 
 
@@ -274,5 +296,7 @@ def two_of_five(rng, harder):
     sol = (f"The empty area has {len(region)} squares. Counting squares: {sizes}. Several pairs have the right total, "
            f"but only pieces {good[0] + 1} and {good[1] + 1} also fit together in the right shape.")
     shown = [_show(p, rng) for p in pieces]
-    return Question(text=text, figure=_pieces_fig(region, shown), choices=labels, answer=k,
+    scene = animate_fill(region, shown, good)
+    return Question(text=text, animation=scene,
+                    figure=_pieces_fig(region, shown), choices=labels, answer=k,
                     solution=sol, check=_numbered_check(region, shown, labels))

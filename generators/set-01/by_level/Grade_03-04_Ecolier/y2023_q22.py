@@ -16,7 +16,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, text_choices, value_check, variant, warmup
 from kangaroo.choices import Choices
 from kangaroo.figures import column, row
 
@@ -27,7 +27,7 @@ META = {
     "topics": ["spatial", "logic"],
     "keywords": ["turning machine", "quarter turns", "machine order"],
     "sticker": ("⚙️", "Machine master"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Else", "Mia", "Tom", "Anna", "Leo", "Sara"]
@@ -115,6 +115,57 @@ def _picture_text(machines):
     return t + "\n"
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_machines(seq, begin, end, want=None):
+    """The sheet goes through the machines one after the other. want: (mark, print) of the picture we need, or None."""
+    n = len(seq)
+    W = 2.4 * (n + 1) + (2.6 if want else 0)
+    sc = anim.Scene(W, 3.6, scale=min(60, 470 / W), margin=8)
+    s = min(60, 470 / W)
+    y = 1.4
+    at = lambda i: 1.1 + 2.4 * i                                                                 # noqa: E731
+
+    def sheet(k):
+        return [anim.rect(-0.7, -0.7, 1.4, 1.4), anim.poly([((_rot(p, k)[0] - 0.5) * 1.4, (_rot(p, k)[1] - 0.5) * 1.4)
+                                                          for p in [(0, 0), (0.17, 0), (0.17, 0.17), (0, 0.17)]], fill="#111", width=0)]
+
+    def club(k):
+        put = lambda x, y: ((_rot((x, y), k)[0] - 0.5) * 1.4, (_rot((x, y), k)[1] - 0.5) * 1.4)   # noqa: E731
+        return [anim.poly([put(*p) for p in [(0.5, 0.5), (0.41, 0.2), (0.59, 0.2)]], fill="#111", width=0)] + \
+               [anim.poly(anim.disc(*put(*c), 0.19, 16), fill="#111", width=0) for c in [(0.5, 0.64), (0.36, 0.47), (0.64, 0.47)]]
+    for i, m in enumerate(seq):
+        sc.actor(f"m{i}", [anim.rect(-1.05, -1.05, 2.1, 2.1, fill={"R": "#cfe3fa", "L": "#f9d9c8", "S": "#d8efd2"}[m]),
+                           anim.text(0, 1.45, m, 0.45 * s)], x=at(i + 1), y=y)
+    if want:
+        sc.actor("want", sheet(want[0]) + club(want[1]) + [anim.text(0, 1.3, "we want", 0.42 * s)], x=at(n + 1) + 0.2, y=y)
+    sc.actor("sheet", sheet(0), x=at(0), y=y)
+    clubs = []
+    sc.step(begin)
+    turned, printed = 0, 0
+    for i, m in enumerate(seq):
+        go = [anim.move(["sheet"] + clubs, x=at(i + 1))]
+        if m == "S":
+            name = f"club{i}"
+            sc.actor(name, club(0), x=at(i + 1), y=y, o=0)
+            clubs.append(name)
+            sc.step("Machine S prints the club. It always prints it upright.", go, [anim.move(name, o=1)])
+            continue
+        printed += bool(clubs)
+        turned += 1
+        way = "clockwise" if m == "R" else "anticlockwise"
+        sc.step(f"Machine {m} turns the sheet a quarter turn {way}: " + ("the mark and the club turn." if clubs else
+                "only the mark can turn, there is no club yet."), go,
+                [anim.turn(["sheet"] + clubs, (at(i + 1), y), 90 if m == "R" else -90)])
+    sc.step(end)
+    mark, prints = run(seq)
+    sc.ending(f"{mark} {prints} {end}")
+    return sc.data
+
+
+def _quarters(n):
+    return f"{n} quarter turn{'' if n == 1 else 's'}"
+
+
 # ------------------------------------------------------------------ variants
 def _all(length, letters="RS"):
     out = [""]
@@ -166,7 +217,11 @@ def which_order(rng, harder):
             f"come{'s' if after == 1 else ''} after S")
     sol = (f"The corner mark turned {target[0]} quarter turn{'s' if target[0] != 1 else ''}, so machine R is used "
            f"{right.count('R')} time{'s' if right.count('R') != 1 else ''}. {club}: {right}.")
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol,
+    scene = animate_machines(right, f"In the picture we want, the mark has made {_quarters(target[0])} and the club {_quarters(after)}. "
+                             f"So {after or 'no'} R must come after S.", f"That is the picture we want. The order is {' '.join(right)}.",
+                             (target[0], target[1][0]))
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run(choices[i]) == target)
 
 
@@ -203,7 +258,10 @@ def which_picture(rng, harder):
            f"turns only with the {after} R after S.")
     choices = Choices([f"picture {c}" for c in "ABCDE"],
                       {i: labels[o] for i, o in enumerate(opts) if i != ai})
-    return Question(text=text, figure=legend(), choices=choices,
+    scene = animate_machines(seq, f"Follow the sheet through the machines {' '.join(seq)}. Watch the mark in the corner.",
+                             f"The mark has turned with every R, but the club only with the {after} R after S. This is the sheet at the end.")
+    return Question(text=text, animation=scene,
+                    figure=legend(), choices=choices,
                     choice_figures=[paper(m2, [k2], size=40) for m2, k2 in opts], answer=ai, solution=sol,
                     check=lambda i: (opts[i][0], [opts[i][1]]) == run(seq))
 
@@ -231,7 +289,11 @@ def fewest_turns(rng, harder):
     best = min(s.count("R") for L in range(1, 10) for s in _all(L) if s.count("S") == 1 and run(s) == (mark, [k]))
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     fig = column([legend(), paper(mark, [k], size=44)], gap=10)
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol,
+    scene = animate_machines("R" * before + "S" + "R" * k, f"In the picture we want, the club has made {_quarters(k)}: so {k or 'no'} R after S. "
+                             + (f"The mark needs {before} more, and those must come before S." if before else "The mark needs no more."),
+                             f"That is the picture we want. Machine R was used {before} + {k} = {ans} times.", (mark, k))
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, best))
 
 
@@ -262,7 +324,10 @@ def left_machine(rng, harder):
             f"of the bottom row. Which order works?")
     sol = (f"Check each order: follow the corner mark through every machine and turn the club only with the "
            f"machines after S. Only {right} gives the picture.")
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol,
+    scene = animate_machines(right, "R turns the sheet one way, L turns it back the other way. Watch the mark and the club!",
+                             f"That is the picture we want. The order is {' '.join(right)}.", (target[0], target[1][0]))
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run(choices[i]) == target)
 
 

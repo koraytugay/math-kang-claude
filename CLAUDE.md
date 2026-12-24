@@ -91,7 +91,8 @@ Answer with this short list, in plain words:
      is built step by step, not for number or logic questions. Make it from the question's parameters in a function
      the variants share; examples: `y2023_q17` (turning), `y2007_q24` (folding), `y2003_q09` (taking apart), `y2023_q14` (hopping),
      `y2026_q16` (recolouring), `y2021_q18` (two speeds), `y2021_q06` (moving along a way found by the checker's search),
-     `y2023_q04` (a cube net in 3D: `Scene.net`). When the last caption does not say the ending (a picture), call
+     `y2023_q04` (a cube net in 3D: `Scene.net`). Shared: `kangaroo/fitting.py`
+     (pieces that fill a shape), `kangaroo/cubeanim.py` (cube buildings taken apart or filled). When the last caption does not say the ending (a picture), call
      `Scene.ending(key)`, so a question with the same ending is never used as the example. Before
      answering, the site plays the animation of ANOTHER question of the skill ("Animate one like this", counts as a
      hint), so captions must stand on their own, say what is being counted or looked for, and never name an option

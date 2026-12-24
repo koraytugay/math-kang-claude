@@ -17,7 +17,7 @@ from itertools import combinations
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2024 Q21",
@@ -25,7 +25,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["frogs jumping", "rows and columns"],
     "sticker": ("🐸", "Frog jumper"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 ORIGINAL = frozenset({(0, 0), (0, 2), (1, 0), (1, 1), (2, 1), (2, 2)})   # (row, column), row 0 = top
@@ -127,6 +127,123 @@ def _setup(rng, harder, n3=True):
     return n, 2, random_grid(rng, n, 2)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def frog_scene(F, n, k, counts=True):
+    """The pond, a frog on every field of F; at the edges how many frogs each column and row has."""
+    sc = anim.Scene(n + 1.6, n + 1.2, scale=300 / (n + 1), margin=8)
+    s = 300 / (n + 1)
+    for r in range(n):
+        for c in range(n):
+            sc.actor(f"f{r}{c}", [anim.rect(0, 0, 1, 1, fill="#d9eefb")], x=c + 0.4, y=n - 1 - r + 0.8)
+    if counts:
+        for i in range(n):
+            for v in (k - 1, k, k + 1):
+                sc.actor(f"col{i}_{v}", [anim.text(0, 0, v, 0.3 * s)], x=i + 0.9, y=0.4, o=int(v == k))
+                sc.actor(f"row{i}_{v}", [anim.text(0, 0, v, 0.3 * s)], x=n + 0.8, y=n - 1 - i + 1.3, o=int(v == k))
+    for r, c in F:
+        sc.actor(f"frog{r}{c}", [anim.text(0, 0, "🐸", 0.62 * s)], x=c + 0.9, y=n - 1 - r + 1.3)
+    return sc
+
+
+def hop(jump, n, back=False):
+    (r, c), to = jump
+    to = (r, c) if back else to
+    return anim.move(f"frog{r}{c}", x=to[1] + 0.9, y=n - 1 - to[0] + 1.3, hop=0.35)
+
+
+def count_moves(jump, k, back=False):
+    """The numbers at the edge after one jump (or after jumping back)."""
+    (r, c), (r2, c2) = jump
+    kind, a, b = ("col", c, c2) if r == r2 else ("row", r, r2)
+    out = []
+    for i, v in ((a, k - 1), (b, k + 1)):
+        out += [anim.move(f"{kind}{i}_{v}", o=0 if back else 1), anim.move(f"{kind}{i}_{k}", o=1 if back else 0)]
+    return out
+
+
+def name_lines(jump):
+    (r, c), (r2, c2) = jump
+    return ("column", c, c2) if r == r2 else ("row", r, r2)
+
+
+def one_jump_step(sc, jump, n, k):
+    kind, _, _ = name_lines(jump)
+    sc.step(f"Try one jump: one {kind} now has only {k - 1} {'frog' if k == 2 else 'frogs'}, and the {kind} next to it has {k + 1}. "
+            "That is not allowed.", [hop(jump, n)] + count_moves(jump, k))
+
+
+def by_lines(pairs):
+    """The pairs of jumps, grouped by the two neighbouring columns or rows they go between."""
+    out = {}
+    for a, b in pairs:
+        kind, x, y = name_lines(a)
+        out.setdefault((kind, min(x, y)), []).append((a, b))
+    return sorted(out.items())
+
+
+def animate_pairs(F, n, k, pairs, end, mark=False):
+    """Every way two frogs can jump, shown one after the other. mark: colour the fields of the frogs that take part."""
+    sc = frog_scene(F, n, k)
+    first = pairs[0]
+    one_jump_step(sc, first[0], n, k)
+    sc.step(f"So a second frog must jump the other way, between the same two {name_lines(first[0])[0]}s. Then every number is {k} again.",
+            [hop(first[1], n)] + count_moves(first[0], k, back=True))
+    sc.step("Now look for all the ways, one pair of neighbours after the other.", [hop(first[0], n, True), hop(first[1], n, True)])
+    total = 0
+    for (kind, i), here in by_lines(pairs):
+        total += len(here)
+        phases = []
+        for a, b in here:
+            phases += [[hop(a, n), hop(b, n)], [hop(a, n, True), hop(b, n, True)]]
+        if mark:
+            phases.append([anim.move(sorted({f"f{p[0][0]}{p[0][1]}" for ab in here for p in ab}), f="#ffe27a")])
+        sc.step(f"Between {kind} {i + 1} and {kind} {i + 2}: {len(here)} way{'' if len(here) == 1 else 's'}."
+                + (" The frogs that take part get a yellow field." if mark else f" That makes {total}."), *phases, ms=700)
+    sc.step(end)
+    return sc.data
+
+
+def animate_single(F, n, k, jumps):
+    """Frog by frog: the empty neighbours."""
+    sc = frog_scene(F, n, k, counts=False)
+    sc.step("Go frog by frog and look for empty fields next to it: left, right, up and down.")
+    total = 0
+    for i, fr in enumerate(sorted(F)):
+        mine = [j for j in jumps if j[0] == fr]
+        total += len(mine)
+        phases = [[anim.move(f"f{fr[0]}{fr[1]}", f="#ffe27a")]]
+        for j in mine:
+            phases += [[hop(j, n)], [hop(j, n, True)]]
+        phases.append([anim.move(f"f{fr[0]}{fr[1]}", f="#d9eefb")])
+        sc.step(f"Frog {i + 1}: {len(mine) or 'no'} jump{'' if len(mine) == 1 else 's'}. That makes {total}.", *phases, ms=600)
+    sc.step(f"One frog can jump in {total} different ways.")
+    return sc.data
+
+
+def animate_never(F, n, k, jumps):
+    """One jump always spoils two rows or two columns."""
+    sc = frog_scene(F, n, k)
+    side, up = [j for j in jumps if j[0][0] == j[1][0]], [j for j in jumps if j[0][1] == j[1][1]]
+    for j, say in ((side and side[0], "A jump to the side"), (up and up[0], "A jump up or down")):
+        if j:
+            kind = name_lines(j)[0]
+            sc.step(f"{say}: one {kind} has only {k - 1} now, and the {kind} next to it has {k + 1}.", [hop(j, n)] + count_moves(j, k))
+            sc.step("Not allowed, so the frog jumps back.", [hop(j, n, True)] + count_moves(j, k, back=True))
+    sc.step("It is the same for every frog: one jump always changes two rows or two columns. So 0 jumps are possible.")
+    return sc.data
+
+
+def animate_two(F, n, k, a, b, right):
+    sc = frog_scene(F, n, k)
+    one_jump_step(sc, a, n, k)
+    kind = name_lines(a)[0]
+    sc.step(f"Another frog must jump the other way between the same two {kind}s. Now there are {k} frogs everywhere again.",
+            [hop(b, n)] + count_moves(a, k, back=True))
+    sc.step("Each of the two frogs moved just one field, and all the others stayed where they were. This can be the pond after the jump.")
+    sc.ending(sorted(right))
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Go frog by frog and count only its empty neighbours: left, right, up and down, never diagonally.")
@@ -146,7 +263,9 @@ def one_frog(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     value = sum(1 for (r, c) in F for (rr, cc) in ((r - 1, c), (r + 1, c), (r, c - 1), (r, c + 1))
                 if 0 <= rr < n and 0 <= cc < n and (rr, cc) not in F)
-    return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
+    scene = animate_single(F, n, k, single_jumps(F, n))
+    return Question(text=text, animation=scene,
+                    figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
@@ -168,7 +287,9 @@ def count_pairs(rng, harder):
     mistakes = [(ans + 1, "count one way twice"), (ans - 1, "miss one of the ways"), (2 * ans, "count each way twice, once for each frog"),
                 (1, "stop after the first way you find"), (ans - 2, "miss two of the ways"), (ans + 2, "count two ways twice")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
+    scene = animate_pairs(F, n, k, pairs, f"There are {ans} way{'' if ans == 1 else 's'} for two frogs to jump.")
+    return Question(text=text, animation=scene,
+                    figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(pairs)))
 
 
@@ -223,7 +344,9 @@ def which_picture(rng, harder):
     tricky_set = set(tricky)
     choices = Choices(list("ABCDE"), {i: "miss that a frog jumped too far or diagonally" if o in tricky_set else
                                       f"miss that a row or a column does not have {k} frogs" for i, o in enumerate(opts) if o != right})
-    return Question(text=text, figure=grid_pic(F, n), choices=choices,
+    scene = animate_two(F, n, k, a, b, right)
+    return Question(text=text, animation=scene,
+                    figure=grid_pic(F, n), choices=choices,
                     choice_figures=[grid_pic(o, n, scale=19 if n == 3 else 14) for o in opts], answer=opts.index(right),
                     solution=sol, check=check)
 
@@ -243,7 +366,9 @@ def one_frog_trick(rng, harder):
                 (clever_count(F, n), "count the ways for two frogs")]
     choices, ai = numeric_choices(0, mistakes, rng, lo=0, order="asc")
     value = sum(1 for x in single_jumps(F, n) if balanced((F - {x[0]}) | {x[1]}, n, k))
-    return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
+    scene = animate_never(F, n, k, single_jumps(F, n))
+    return Question(text=text, animation=scene,
+                    figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value))
 
 
@@ -272,5 +397,8 @@ def never_jumps(rng, harder):
             if not any(fr in (a[0], b[0]) for a, b in good_pairs(F, n, k)):
                 never += 1
         return never
-    return Question(text=text, figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
+    scene = animate_pairs(F, n, k, pairs, f"{len(movers)} of the {len(F)} frogs take part. {ans} never {'jumps' if ans == 1 else 'jump'}.",
+                          mark=True) if pairs else None
+    return Question(text=text, animation=scene,
+                    figure=grid_pic(F, n), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, value()))

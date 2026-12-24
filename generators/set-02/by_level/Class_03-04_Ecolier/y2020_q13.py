@@ -15,7 +15,7 @@ rabbit's share (30), stopping one turn too early (63).
 
 Answer checks walk the two animals turn by turn until they stand on the same step.
 """
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q13",
@@ -25,7 +25,7 @@ META = {
     "keywords": ["meeting on stairs", "towards each other", "closer each time"],
     "sticker": ("🐇", "Bunny chaser"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 4,
+    "version": 5,
 }
 
 PAIRS = [("kangaroo", "rabbit"), ("cat", "mouse"), ("bear", "fox"), ("frog", "snail"), ("dog", "duck")]
@@ -98,6 +98,59 @@ def setup(a, b, up, down, top, start=0):
             f"{steps(up)}, the {b} goes down {steps(down)}.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+FACE = {"kangaroo": "🦘", "rabbit": "🐇", "cat": "🐈", "mouse": "🐁", "bear": "🐻", "fox": "🦊", "frog": "🐸", "snail": "🐌",
+        "dog": "🐕", "duck": "🦆"}
+
+
+def animate_walk(a, b, low, high, up, down, end, begin=None, same_way=False, last_first=False):
+    """a goes up from step low, b starts on step high and goes down (same_way: up). last_first: first a alone, then b
+    (the steps of b are not known yet). end: the last caption."""
+    turns = (high - low) // (up - down if same_way else up + down)
+    top = low + turns * up if same_way else high
+    W, H = 13, (4.6 if a in FACE else 0)
+    sc = anim.Scene(W, H + 2.6, scale=34, margin=10)
+    at = lambda s: 0.9 + (W - 1.8) * s / top                                                    # noqa: E731
+    floor = lambda s: 0.3 + H * s / top                                                         # noqa: E731
+    n = 22
+    steps_ = [(at(0), 0)]
+    for i in range(n):
+        steps_ += [(at(top * i / n), floor(top * (i + 0.5) / n)), (at(top * (i + 1) / n), floor(top * (i + 0.5) / n))]
+    sc.actor("stairs", [anim.poly(steps_ + [(at(top), 0)], fill="#dfe3e8")])
+    b_at = lambda j: high + (j if same_way else -j) * down                                      # noqa: E731
+    for who, side, pos in (("a", -0.5, lambda j: low + j * up), ("b", 0.5, b_at)):
+        for j in range(turns + 1):
+            sc.actor(f"{who}{j}", [anim.text(0, 0, pos(j), 17)], x=at(pos(j)) + side, y=floor(pos(j)) + 1.75,
+                     o=0 if j else 1)
+    sc.actor("a", [anim.text(0, 0, FACE.get(a, "🚶"), 30, mirror=True)], x=at(low) - 0.45, y=floor(low) + 0.85)
+    sc.actor("b", [anim.text(0, 0, FACE.get(b, "🚶"), 30, mirror=same_way)], x=at(high) + 0.45, y=floor(high) + 0.85)
+
+    def go(who, j):
+        s = low + j * up if who == "a" else b_at(j)
+        return [anim.move(who, x=at(s) + (-0.45 if who == "a" else 0.45), y=floor(s) + 0.85, hop=0.5),
+                anim.move(f"{who}{j - 1}", o=0), anim.move(f"{who}{j}", o=1)]
+    gap, both = high - low, abs(up - down) if same_way else up + down
+    fast = min(800, 5000 // max(1, turns - 2))
+    A, B = a if a not in FACE else f"the {a}", b if b not in FACE else f"the {b}"
+    unit = "steps" if a in FACE else "stones"
+    big = lambda s: s[0].upper() + s[1:]                                                        # noqa: E731
+    sc.step(begin or f"Between {A} and {B} there are {gap} {unit}.")
+    if last_first:
+        sc.step(f"{big(A)} goes up {up} each time, until step {low + turns * up}: {turns * up} ÷ {up} = {turns} times.",
+                *[go("a", j) for j in range(1, turns + 1)], ms=min(800, 5000 // turns))
+        sc.step(f"In the same {turns} times {B} comes down from {high} to {b_at(turns)}. That is {turns * down} steps in {turns} "
+                "equal moves.", *[go("b", j) for j in range(1, turns + 1)], ms=min(800, 5000 // turns))
+    else:
+        why = (f"{A} goes up {up} and {B} goes up {down}: only {up} - {down} = {both} closer." if same_way else
+               f"{A} moves {up} and {B} moves {down}: together {up} + {down} = {both} {unit} closer.")
+        sc.step("The first time: " + why, go("a", 1) + go("b", 1), ms=1400)
+        sc.step(f"The second time: {both} closer again. {gap - 2 * both} {unit} are left between them.", go("a", 2) + go("b", 2), ms=1400)
+        sc.step(f"{both} closer every time: {gap} ÷ {both} = {turns}. After {turns} times nothing is left between them.",
+                *[go("a", j) + go("b", j) for j in range(3, turns + 1)], ms=fast)
+    sc.step(end)
+    return sc.data
+
+
 # ------------------------------------------------------------------ questions
 @variant(difficulty=1, rungs=("aligned", "harder"),
          key_idea="Add the two moves: together they get that many steps closer each time; find how many times, then where the one from the bottom is.")
@@ -112,7 +165,10 @@ def where_they_meet(rng, harder):
     text = setup(a, b, up, down, top) + "\n\nOn which step do they meet?"
     sol = (f"Each time they get {up} + {down} = {up + down} steps closer. {top} ÷ {up + down} = {turns} times. "
            f"The {a} goes up {turns} x {up} = {meet} steps: step {meet} (the {b}: {top} - {turns} x {down} = {meet}).")
-    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
+    scene = animate_walk(a, b, 0, top, up, down, f"In {turns} times the {a} has gone up {turns} × {up} = {meet} steps. They meet on "
+                         f"step {meet}.")
+    return Question(text=text, animation=scene,
+                    figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
                     check=value_check(choices, walk(top, up, down)))
 
 
@@ -143,7 +199,11 @@ def how_far_down(rng, harder):
         sol = (f"Each time they get {up + down} steps closer, so they meet after {top} ÷ {up + down} = {turns} times. "
                f"The {b} has gone down {turns} x {down} = {turns * down} steps (to step {meet}).")
         fig = stairs(top, a, b)
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
+    scene = animate_walk(p if fig is None else a, q if fig is None else b, 0, top, up, down,
+                         f"{q if fig is None else 'The ' + b} moved {turns} times, {down} each time: {turns} × {down} = {turns * down} "
+                         f"{'stones' if fig is None else 'steps'}.")
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=value_check(choices, gone))
 
 
@@ -166,7 +226,9 @@ def how_many_times(rng, harder):
     lo, hi = 0, top
     while lo < hi:                               # walk it: count the moves
         lo, hi, n = lo + up, hi - down, n + 1
-    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
+    scene = animate_walk(a, b, 0, top, up, down, f"The {a} went up {turns} times until they met.")
+    return Question(text=text, animation=scene,
+                    figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=1,
                     check=value_check(choices, n if lo == hi else -1))
 
 
@@ -196,7 +258,10 @@ def catch_up(rng, harder):
     lo, hi = 0, start
     while lo < hi:                               # walk it
         lo, hi = lo + fast, hi + slow
-    return Question(text=text, figure=None, choices=choices,
+    scene = animate_walk(a, b, 0, start, fast, slow, f"In {turns} times the {a} has gone up {turns} × {fast} = {meet} steps. It catches "
+                         f"up on step {meet}.", same_way=True)
+    return Question(text=text, animation=scene,
+                    figure=None, choices=choices,
                     answer=ai, solution=sol, difficulty=3, check=value_check(choices, lo if lo == hi else -1))
 
 
@@ -219,7 +284,10 @@ def how_fast_down(rng, harder):
     sol = (f"The {a} went up {meet} steps, {up} at a time: {meet} ÷ {up} = {turns} times. In those {turns} times the "
            f"{b} went down from {top} to {meet}: {top - meet} steps, so {top - meet} ÷ {turns} = {down} each time.")
     ok = [d for d in range(1, top) if walk(top, up, d) == meet]
-    return Question(text=text, figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
+    scene = animate_walk(a, b, 0, top, up, down, f"{top - meet} ÷ {turns} = {down}: the {b} goes down {steps(down)} each time.",
+                         begin=f"The {a} starts below step 1, the {b} on step {top}. They meet on step {meet}.", last_first=True)
+    return Question(text=text, animation=scene,
+                    figure=stairs(top, a, b), choices=choices, answer=ai, solution=sol, difficulty=3,
                     check=value_check(choices, ok[0] if len(ok) == 1 else -1))
 
 
@@ -246,5 +314,9 @@ def head_start(rng, harder):
     sol = (f"Between them are {top} - {start} = {gap} steps. Each time they get {up + down} closer: "
            f"{gap} ÷ {up + down} = {turns} times. The {a} goes up {turns} x {up} = {turns * up} steps from step "
            f"{start}: step {meet}.")
-    return Question(text=text, figure=stairs(top, a, b, start), choices=choices, answer=ai, solution=sol,
+    scene = animate_walk(a, b, start, top, up, down, f"In {turns} times the {a} has gone up {turns} × {up} = {turns * up} steps. It "
+                         f"started on step {start}, so they meet on step {start} + {turns * up} = {meet}.",
+                         begin=f"The {a} is already on step {start}. Between the two there are {top} - {start} = {gap} steps.")
+    return Question(text=text, animation=scene,
+                    figure=stairs(top, a, b, start), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=value_check(choices, walk(top, up, down, start)))

@@ -15,12 +15,12 @@ four meetings and answer 4, or think "Max ran past A only once". They have to tu
 the picture into parts of the circle: the slow runner's part and the fast runner's part.
 """
 from fractions import Fraction
-from math import gcd, lcm
+from math import cos, gcd, lcm, pi, sin
 
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant, warmup
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2025 Q10",
@@ -28,7 +28,7 @@ META = {
     "topics": ["logic", "arithmetic", "spatial"],
     "keywords": ["runners on a circle", "meeting on a circle"],
     "sticker": ("👟", "Track star"),   # earned when this skill is solid (website)
-    "version": 6,
+    "version": 7,
 }
 
 PAIRS = [("Lisa", "Max"), ("Mia", "Tom"), ("Anna", "Ben"), ("Sara", "Leo"), ("Emma", "Sam"), ("Zoe", "Jack")]
@@ -106,6 +106,50 @@ def _listing(letters):
     return s + f" and then again at point {last}"
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def _ring(cx, cy, r1, r2, a0, a1):
+    """The points of a piece of a ring, from a0 to a1 (degrees clockwise from the top)."""
+    n = max(3, int((a1 - a0) / 6))
+    at = [(a0 + (a1 - a0) * i / n) * pi / 180 for i in range(n + 1)]
+    return [(cx + r2 * sin(a), cy + r2 * cos(a)) for a in at] + [(cx + r1 * sin(a), cy + r1 * cos(a)) for a in reversed(at)]
+
+
+def _laps(n):
+    return f"{n} lap{'s' if n > 1 else ''}"
+
+
+def animate_run(k, cw_parts, acw_parts, n_meet, names, letters, begin, end):
+    """The circle has k parts; between two meetings the runners go cw_parts + acw_parts = k of them, n_meet times.
+    names: (clockwise, anticlockwise); letters: at the points, clockwise from the start, "" for none."""
+    assert cw_parts + acw_parts == k
+    sc = anim.Scene(9, 8, scale=36, margin=6)
+    cx, cy, R, blue, red = 4.5, 4, 2.9, "#9cc7f5", "#f4a09a"
+    one = 360 / k
+    for i in range(k):
+        mine = i < cw_parts
+        r1, r2 = (R + 0.05, R + 0.4) if mine else (R - 0.4, R - 0.05)
+        sc.actor(f"part{i}", [anim.poly(_ring(cx, cy, r1, r2, i * one + 1, (i + 1) * one - 1), fill=blue if mine else red, width=0)], o=0)
+    sc.actor("circle", [anim.poly(_ring(cx, cy, R - 0.03, R + 0.03, 0, 360), fill="#222", width=0)]
+             + [anim.poly(anim.disc(cx + R * sin(i * one * pi / 180), cy + R * cos(i * one * pi / 180), 0.11), fill="#fff") for i in range(k)]
+             + [anim.text(cx + (R - 1.2) * sin(i * one * pi / 180), cy + (R - 1.2) * cos(i * one * pi / 180), s, 18)
+                for i, s in enumerate(letters) if s])
+    sc.actor("cw", [anim.poly(anim.disc(0, 0, 0.42), fill=blue), anim.text(0, 0, names[0][0], 17)], x=cx, y=cy + R + 0.45)
+    sc.actor("acw", [anim.poly(anim.disc(0, 0, 0.42), fill=red), anim.text(0, 0, names[1][0], 17)], x=cx, y=cy + R - 0.45)
+    parts = lambda v: f"{v} part{'s' if v > 1 else ''}"                                         # noqa: E731
+    sc.step(begin)
+    paint = [f"part{i}" for i in range(k)]
+    for m in range(1, n_meet + 1):
+        at = letters[m * cw_parts % k]
+        where = (f" at {at}" if len(at) == 1 else " back at the start") if at else ""
+        say = (f"Meeting 1{where}: {names[0]} ran {parts(cw_parts)} (blue) and {names[1]} ran {parts(acw_parts)} (red). Together "
+               f"that is once around the circle." if m == 1 else f"Meeting {m}{where}: again they ran once around together.")
+        sc.step(say, *([[anim.move(paint, o=0)]] if m == 2 else []),
+                [anim.turn(["cw"], (cx, cy), cw_parts * one), anim.turn(["acw"], (cx, cy), -acw_parts * one)],
+                *([[anim.move(paint, o=1)]] if m == 1 else []), ms=2200 if m == 1 else 1500)
+    sc.step(end)
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Between two meetings the two of them together run exactly once around the circle.")
@@ -136,7 +180,12 @@ def fast_laps(rng, harder):
                                         (k + 1, "count the start as a meeting too"), k - 2,
                                         (2 * k, "count both runners' laps together")],
                                   rng, lo=1, unit=TIMES, order="asc")
-    return Question(text=text, figure=circle_pic(letters, cw, acw), choices=choices, answer=ai,
+    scene = animate_run(k, 1 if slow_cw else k - 1, k - 1 if slow_cw else 1, k, (cw, acw), letters,
+                        f"{cw} (blue) runs clockwise, {acw} (red) runs the other way. Watch where they meet, and who runs how far.",
+                        f"They met {k} times, and each time {fast} ran {k - 1} parts: {k} × {k - 1} = {k * (k - 1)} parts. {k} parts "
+                        f"are one lap, so {fast} ran {ans} times around.")
+    return Question(text=text, animation=scene,
+                    figure=circle_pic(letters, cw, acw), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, int(laps_fast)))
 
 
@@ -183,7 +232,13 @@ def skip_points(rng, harder):
         value = len(meets)
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, unit=TIMES if ask_laps else "",
                                   order="asc")
-    return Question(text=text, figure=circle_pic(letters, cw, acw), choices=choices, answer=ai,
+    scene = animate_run(k, s if slow_cw else k - s, k - s if slow_cw else s, n_meet, (cw, acw), letters,
+                        f"{cw} (blue) runs clockwise, {acw} (red) runs the other way. Watch where they meet, and who runs how far.",
+                        f"They met {n_meet} times, and each time {fast} ran {k - s} parts: {n_meet} × {k - s} = {n_meet * (k - s)} "
+                        f"parts. {k} parts are one lap, so {fast} ran {ans} {'time' if ans == 1 else 'times'} around." if ask_laps else
+                        f"Now they are together at the start again. They met {n_meet} times.")
+    return Question(text=text, animation=scene,
+                    figure=circle_pic(letters, cw, acw), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, value))
 
 
@@ -226,7 +281,12 @@ def where_first(rng, harder):
     opts = sorted(wrong + [pos])
     meets, _, _ = simulate(k * (m + 1), 1 if slow_cw else m, m if slow_cw else 1)
     first = meets[0]
-    return Question(text=text, figure=circle_pic(letters, cw, acw),
+    scene = animate_run(k, j if slow_cw else k - j, k - j if slow_cw else j, 1, (cw, acw), letters,
+                        f"{fast} is {m} times as fast as {slow}. So when {slow} runs 1 share, {fast} runs {m} shares: cut the circle "
+                        f"into 1 + {m} = {m + 1} equal shares.",
+                        f"{slow} ran 1 of the {m + 1} shares, {fast} ran {m}. They first meet at point {letters[pos]}.")
+    return Question(text=text, animation=scene,
+                    figure=circle_pic(letters, cw, acw),
                     choices=Choices([f"point {letters[i]}" for i in opts], {n: why[i] for n, i in enumerate(opts) if i in why}),
                     answer=opts.index(pos), solution=sol,
                     check=lambda i: opts[i] * (m + 1) == first)
@@ -255,7 +315,12 @@ def count_meetings(rng, harder):
                 (a + b + 1, "count the start as a meeting too"), (b - a, "take the laps away instead of adding them"),
                 (b - 1, f"count {fast}'s laps and forget the meeting at A")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=circle_pic(["A"], cw, acw, max_px=90), choices=choices, answer=ai,
+    scene = animate_run(a + b, a if slow_cw else b, b if slow_cw else a, a + b, (cw, acw), ["A"] + [""] * (a + b - 1),
+                        f"{cw} (blue) runs clockwise, {acw} (red) runs the other way. Count the meetings!",
+                        f"{slow} ran {a} and {fast} ran {b} times around: together {a} + {b} = {ans} laps. One lap together is one "
+                        f"meeting, so they met {ans} times.")
+    return Question(text=text, animation=scene,
+                    figure=circle_pic(["A"], cw, acw, max_px=90), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, len(meets)))
 
 
@@ -286,7 +351,15 @@ def minutes(rng, harder):
                 (T // (L + M) if T >= L + M else 0, "add the two lap times")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     meets, _, _ = simulate(L * M, M if slow_cw else L, L if slow_cw else M, steps=T)
-    return Question(text=text, figure=circle_pic(["start"], cw, acw, max_px=90), choices=choices, answer=ai,
+    scene = animate_run(base // L + base // M, base // (L if slow_cw else M), base // (M if slow_cw else L), base // L + base // M,
+                        (cw, acw), ["start"] + [""] * (base // L + base // M - 1),
+                        f"In {base} minutes {slow} runs {_laps(base // L)} and {fast} runs {_laps(base // M)}. Watch these {base} "
+                        "minutes and count the meetings.",
+                        f"In {base} minutes they met {base // L + base // M} times"
+                        + (f". {T} minutes are {T // base} times as long: {T // base} × {base // L + base // M} = {ans} meetings."
+                           if T > base else "."))
+    return Question(text=text, animation=scene,
+                    figure=circle_pic(["start"], cw, acw, max_px=90), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, len(meets)))
 
 

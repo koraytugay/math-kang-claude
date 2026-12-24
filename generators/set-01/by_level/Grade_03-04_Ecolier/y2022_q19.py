@@ -17,7 +17,7 @@ Figures are drawn from the front (a side view), so the half-cube ledges are easy
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2022 Q19",
@@ -26,7 +26,7 @@ META = {
     "keywords": ["ant path", "up and across", "pyramid of cubes"],
     "sticker": ("🐜", "Ant trail"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 CUBE = colors.Color(0.88, 0.88, 0.88)
@@ -96,6 +96,63 @@ def cm(v):
     return f"{v:g}"
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+UP, DOWN, FLAT = "#d62828", "#2f6fd0", "#2e9e4f"
+
+
+def animate_path(cubes, pts, who, begin, up_say, down_say, flat_say, end, flat_first=False):
+    """The ant walks the whole path; then all the up pieces, all the down pieces and all the flat pieces are put together."""
+    w, h = max(x + 1 for x, _ in cubes), max(y + 1 for _, y in cubes)
+    up, down, flat = parts(pts)
+    side = 1.1
+    W, H = w + 3 * side + 0.3, max(h, up, down) + 1.6
+    scale = min(48, 460 / W, 330 / H)
+    sc = anim.Scene(W, H, scale=scale, margin=10)
+    ox, oy, px = side + 0.2, 0.9, 1 / scale
+    for i, (x, y) in enumerate(cubes):
+        sc.actor(f"c{i}", [anim.rect(x + ox, y + oy, 1, 1, fill="#e6e6e6", width=1)])
+    segs, u, d, f = [], 0, 0, 0
+    for i, (p, q) in enumerate(zip(pts, pts[1:])):
+        n = abs(q[0] - p[0]) + abs(q[1] - p[1])
+        flat_one, rising = p[1] == q[1], q[1] > p[1]
+        colour = FLAT if flat_one else UP if rising else DOWN
+        shape = anim.rect(*((px, -2.5 * px, n - 2 * px, 5 * px) if flat_one else (-2.5 * px, px, 5 * px, n - 2 * px)), fill=colour, width=0)
+        x, y = min(p[0], q[0]) + ox, min(p[1], q[1]) + oy
+        sc.actor(f"way{i}", [shape], x=x, y=y, o=0)
+        # where this piece goes when all pieces of its kind are put together
+        if flat_one:
+            goal, f = (ox + f, 0.45), f + n
+        elif rising:
+            goal, u = (0.35, oy + u), u + n
+        else:
+            goal, d = (ox + w + 0.75, oy + d), d + n
+        # a little gap, so the pieces can be counted
+        segs.append((f"way{i}", "flat" if flat_one else "up" if rising else "down", goal, q))
+    sc.actor("ant", [anim.text(0, 0, {"An ant": "🐜", "A ladybird": "🐞", "A beetle": "🪲", "A snail": "🐌"}[who], 24, mirror=who == "A snail")],
+             x=pts[0][0] + ox, y=pts[0][1] + oy + 0.25)
+    sc.step(begin, *[[anim.move("ant", x=q[0] + ox, y=q[1] + oy + 0.25), anim.move(a, o=1)] for a, _, _, q in segs],
+            ms=max(300, 4500 // len(segs)))
+    for kind, say in ([("flat", flat_say)] if flat_first else []) + [("up", up_say), ("down", down_say)] + \
+            ([] if flat_first else [("flat", flat_say)]):
+        sc.step(say, [anim.move(a, x=g[0], y=g[1]) for a, k, g, _ in segs if k == kind])
+    sc.step(end)
+    return sc.data
+
+
+def _sides(n, s):
+    """'3 cube sides = 30 cm'."""
+    n = int(n)
+    return f"{n} cube side{'' if n == 1 else 's'}" + (f" = {n * s} cm" if s else "")
+
+
+def _path(cubes, pts, who, s, end, **more):
+    up, down, flat = parts(pts)
+    return animate_path(cubes, pts, who, f"{who} walks the whole path: up (red), flat (green) and down (blue).",
+                        f"Put all the red pieces on top of each other: {_sides(up, s)}.",
+                        f"The same with the blue pieces: {_sides(down, s)}.",
+                        f"The green pieces fit together exactly along the floor: {_sides(flat, s)}.", end, **more)
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Add up all the pieces going up, all the pieces going down and all the flat pieces separately.")
@@ -116,7 +173,9 @@ def stairs(rng, harder):
                 (up * s, "count only the way up"),
                 (2 * up * s, "count only the up and down pieces")]
     ch, ans = numeric_choices(total, mistakes, rng, unit="cm", lo=1, step=s)
-    return Question(text=text, figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
+    scene = _path(cubes, pts, who, s, f"Together: {up * s} + {down * s} + {flat * s} = {total} cm.")
+    return Question(text=text, animation=scene,
+                    figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
                     difficulty=1, check=value_check(ch, int(length(pts) * s)))
 
 
@@ -142,7 +201,9 @@ def over_the_pyramid(rng, harder):
                 (2 * n * s, "count only the up and down pieces"),
                 ((2 * n + 1) * s, "count only one cube side for the flat pieces")]
     ch, ans = numeric_choices(total, mistakes, rng, unit="cm", lo=1, step=s)
-    return Question(text=text, figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
+    scene = _path(cubes, pts, who, s, f"Together: {n * s} + {n * s} + {n * s} = {total} cm.")
+    return Question(text=text, animation=scene,
+                    figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
                     difficulty=2, check=value_check(ch, int(length(pts) * s)))
 
 
@@ -168,7 +229,10 @@ def how_much_longer(rng, harder):
                 ((len(pts) - 1) * s - n * s, "count every piece as a whole cube side")]
     ch, ans = numeric_choices(diff, mistakes, rng, unit="cm", lo=1, step=s)
     floor = abs(pts[-1][0] - pts[0][0])
-    return Question(text=text, figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
+    scene = _path(cubes, pts, who, s, f"The green pieces are just the way along the floor. Only red and blue are extra: {n * s} + {n * s} = "
+                  f"{diff} cm.", flat_first=True)
+    return Question(text=text, animation=scene,
+                    figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
                     difficulty=2, check=value_check(ch, int((length(pts) - floor) * s)))
 
 
@@ -196,7 +260,9 @@ def over_the_towers(rng, harder):
                 ((up + flat) * s, "forget the down pieces"),
                 (sum(hs) * s, "count the cubes instead of the path")]
     ch, ans = numeric_choices(total, mistakes, rng, unit="cm", lo=1, step=s)
-    return Question(text=text, figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
+    scene = _path(cubes, pts, who, s, f"Together: {up * s} + {down * s} + {flat * s} = {total} cm.")
+    return Question(text=text, animation=scene,
+                    figure=draw(cubes, pts, s), choices=ch, answer=ans, solution=sol,
                     difficulty=3, check=value_check(ch, int(length(pts) * s)))
 
 
@@ -224,5 +290,8 @@ def find_the_cube(rng, harder):
         mistakes.append((total // n, "divide by the number of levels"))
     ch, ans = numeric_choices(s, mistakes, rng, unit="cm", lo=1)
     drawn = draw(cubes, pts, "?")
-    return Question(text=text, figure=drawn, choices=ch, answer=ans, solution=sol, difficulty=3,
+    scene = _path(cubes, pts, who, 0, f"Together {n} + {n} + {n} = {3 * n} cube sides, and that is {total} cm. One side: {total} ÷ {3 * n} = "
+                  f"{s} cm.")
+    return Question(text=text, animation=scene,
+                    figure=drawn, choices=ch, answer=ans, solution=sol, difficulty=3,
                     check=lambda i: abs(length(pts) * int(ch[i].split()[0]) - total) < 1e-9)

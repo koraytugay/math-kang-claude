@@ -10,8 +10,9 @@ Core skill: the space in a box is length x width x height cubes; the cubes
 already inside must be counted including the hidden ones (every cube stands on
 the floor or on another cube), then subtract.
 """
-from kangaroo import Question, numeric_choices, value_check, variant
-from kangaroo.cubes import draw_cubes
+from kangaroo import Question, anim, numeric_choices, value_check, variant
+from kangaroo.cubeanim import BLUE, at, slab
+from kangaroo.cubes import DX, DY, draw_cubes
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2007 Q14",
@@ -19,7 +20,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["cube counting", "box volume"],
     "sticker": ("📦", "Box filler"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Daniella", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -67,6 +68,81 @@ def _hidden(h):
                if (x, y, z + 1) in cells and (x, y - 1, z) in cells and (x + 1, y, z) in cells)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+class Box:
+    """The glass box with its cubes; every empty place has a blue cube that can be put in."""
+
+    def __init__(self, h, a, b, c):
+        self.h, self.a, self.b, self.c = h, a, b, c
+        W, H = a + DX * b, c + DY * b
+        self.sc = sc = anim.Scene(W, H, scale=min(62, 420 / W, 320 / H), margin=12)
+        s = min(62, 420 / W, 320 / H)
+        line = lambda p, q: anim.bar(at(*p), at(*q), 1.6 / s)                                    # noqa: E731
+        sc.actor("back", [anim.poly(line((0, b, 0), (a, b, 0)), line((0, b, 0), (0, b, c)), line((0, 0, 0), (0, b, 0)), fill="#999", width=0),
+                          anim.poly(*[line((x, 0, 0), (x, b, 0)) for x in range(1, a)], *[line((0, y, 0), (a, y, 0)) for y in range(1, b)],
+                                    fill="#ccc", width=0)])
+        for y in range(b - 1, -1, -1):
+            for x in range(a):
+                if h[x][y]:
+                    sc.actor(f"c{x}{y}", slab({(x, y, z) for z in range(h[x][y])}))
+                for z in range(h[x][y], c):
+                    sc.actor(f"e{x}{y}{z}", slab({(x, y, z)}, BLUE), o=0)
+        for x in range(a):
+            for y in range(b):
+                if h[x][y]:
+                    p, q = at(x + 0.5, y + 0.5, h[x][y])
+                    sc.actor(f"n{x}{y}", [anim.text(0, 0, h[x][y], 17)], x=p, y=q, o=0)
+        edges = [((0, 0, 0), (a, 0, 0)), ((a, 0, 0), (a, 0, c)), ((a, 0, c), (0, 0, c)), ((0, 0, c), (0, 0, 0)), ((a, 0, 0), (a, b, 0)),
+                 ((a, b, 0), (a, b, c)), ((a, 0, c), (a, b, c)), ((0, 0, c), (0, b, c)), ((0, b, c), (a, b, c))]
+        sc.actor("glass", [anim.poly(*[line(p, q) for p, q in edges], fill="#777", width=0)])
+
+    def count_columns(self):
+        """A number on every column, row by row."""
+        cols = [(x, y) for x in range(self.a) for y in range(self.b) if self.h[x][y]]
+        ns = [self.h[x][y] for x, y in cols]
+        self.sc.step("Count every column of cubes from the bottom, also the cubes you cannot see.",
+                     *[[anim.move(f"n{x}{y}", o=1)] for x, y in cols], ms=400)
+        self.sc.step(f"{' + '.join(map(str, ns))} = {sum(ns)} cubes are in the box." if len(ns) > 1 else f"{ns[0]} cubes are in the box.")
+        return [f"n{x}{y}" for x, y in cols]
+
+    def fill(self, levels, hide=()):
+        """Fill the lowest layers. -> how many cubes each of them needs."""
+        needs = []
+        for z in range(levels):
+            new = [f"e{x}{y}{z}" for x in range(self.a) for y in range(self.b) if self.h[x][y] <= z]
+            needs.append(len(new))
+            here = self.a * self.b
+            name = "bottom layer" if z == 0 else "top layer" if z == self.c - 1 else "next layer"
+            self.sc.step(f"The {name} has {self.a} × {self.b} = {here} places. " + (f"{len(new)} {'is' if len(new) == 1 else 'are'} empty: "
+                         "put in blue cubes." if new else "It is full already."),
+                         *([[anim.move(hide, o=0)]] if hide and z == 0 else []), *([[anim.move(new, o=1)]] if new else []))
+        return needs
+
+
+def animate_fill(h, a, b, c, levels, end, count=False):
+    s = Box(h, a, b, c)
+    s.sc.step("Some cubes are in the glass box already. Every cube stands on the bottom or on another cube.")
+    hide = s.count_columns() if count else ()
+    if count:
+        total, placed = a * b * c, sum(map(sum, h))
+        s.sc.step(f"The full box holds {a} × {b} × {c} = {total} cubes. {total} - {placed} = {total - placed}. Let's fill it and check!")
+    needs = s.fill(levels, hide)
+    ans = sum(needs)
+    s.sc.step(end(needs, ans))
+    return s.sc.data
+
+
+def _sum(needs, ans):
+    return f"{' + '.join(map(str, needs))} = {ans}" if len(needs) > 1 else str(ans)
+
+
+def animate_count(h, n):
+    s = Box(h, n, n, n)
+    s.sc.step("Some cubes are in the glass box. Every cube stands on the bottom or on another cube, so there are hidden ones too.")
+    s.count_columns()
+    return s.sc.data
+
+
 @variant(difficulty=1,
          key_idea="The box holds length × width × height cubes; count the cubes inside column by column, hidden ones too, and take them away.")
 def how_many_more(rng, harder):
@@ -88,7 +164,9 @@ def how_many_more(rng, harder):
                 (n ** 3, "forget the cubes already inside"), (n * n - cols, "fill only the bottom layer"),
                 (n ** 3 - cols, "count each column as one cube")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
+    scene = animate_fill(h, n, n, n, n, lambda needs, k: f"Blue cubes: {_sum(needs, k)}. So {k} more cubes fit into the box.", True)
+    return Question(text=text, animation=scene,
+                    figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n)))
 
@@ -110,7 +188,9 @@ def count_inside(rng, harder):
     mistakes = [(seen, "count only the cubes you can see"), (len(cols), "count each column as one cube"),
                 (n * n, "count the places on the bottom"), (n ** 3 - placed, "count the empty places")]
     choices, ai = numeric_choices(placed, mistakes, rng, lo=1)
-    return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
+    scene = animate_count(h, n)
+    return Question(text=text, animation=scene,
+                    figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, len(cells_of(h))))
 
@@ -135,7 +215,9 @@ def long_box(rng, harder):
                 (a * b - cols, "fill only the bottom layer"), (placed, "count the cubes inside instead of the empty places"),
                 (vol - cols, "count each column as one cube")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_pic(h, (a, b, c)), after_figure=after, choices=choices,
+    scene = animate_fill(h, a, b, c, c, lambda needs, k: f"Blue cubes: {_sum(needs, k)}. So {k} more cubes fit into the box.", True)
+    return Question(text=text, animation=scene,
+                    figure=_pic(h, (a, b, c)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, a, b, c)))
 
@@ -159,7 +241,9 @@ def bottom_layer(rng, harder):
                 (n ** 3 - placed, "fill the whole box"), (on_floor, "count the places that are already covered"),
                 (n * n, "forget the cubes already there")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
-    return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
+    scene = animate_fill(h, n, n, n, 1, lambda needs, k: f"The bottom is covered now. {k} more {'cube was' if k == 1 else 'cubes were'} needed.")
+    return Question(text=text, animation=scene,
+                    figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n, levels=1)))
 
@@ -184,6 +268,8 @@ def two_layers(rng, harder):
                 (n * n - low if n * n > low else -1, "fill only one layer"), (n ** 3 - placed, "fill the whole box"),
                 (2 * n * n, "forget the cubes already there"), (2 * n * n - cols, "count each column as one cube")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
+    scene = animate_fill(h, n, n, n, 2, lambda needs, k: f"Two layers are full now. {_sum(needs, k)} more cubes were needed.")
+    return Question(text=text, animation=scene,
+                    figure=_pic(h, (n, n, n)), after_figure=after, choices=choices,
                     answer=ai, solution=sol,
                     check=value_check(choices, empty_places(h, n, n, n, levels=2)))

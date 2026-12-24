@@ -19,7 +19,7 @@ from itertools import product
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, text_choices
 from kangaroo.figures import column, row
 
@@ -30,7 +30,7 @@ META = {
     "keywords": ["elephants at a junction", "keeping the order", "two lanes"],
     "sticker": ("🐘", "Elephant guide"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 ROAD = colors.Color(0.88, 0.88, 0.88)
@@ -229,8 +229,90 @@ def junction(rng, theme, n_big, n_small, lo, want_bad):
         sol = ("Nobody overtakes, so in each lane they stay in order. Send them off one by one from the front (the right end) "
                f"and look for a place for each. Only in {N} everyone finds a place.")
         check = lambda i: opts[i] in ends
-    return Question(text=text, figure=picture, choices=Choices(list("ABCDE"), lab),
+    scene = animate_junction(line, odd, theme)
+    return Question(text=text, animation=scene,
+                    figure=picture, choices=Choices(list("ABCDE"), lab),
                     answer=ai, solution=sol, check=check)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+def send_off(line, lanes):
+    """The best way to send them off from the front: the lane of each one, as far as it goes."""
+    best = []
+
+    def go(k, a, b, way):
+        nonlocal best
+        if len(way) > len(best):
+            best = way
+        if k == len(line) or len(best) == len(line):
+            return
+        c = line[-1 - k]
+        if a and lanes[0][a - 1] == c:
+            go(k + 1, a - 1, b, way + [0])
+        if b and lanes[1][b - 1] == c:
+            go(k + 1, a, b - 1, way + [1])
+    go(0, len(lanes[0]), len(lanes[1]), [])
+    return best
+
+
+def animate_junction(line, lanes, theme, numbers=None):
+    """They leave one by one from the front and look for a place in the picture `lanes` (all back to front). numbers: the
+    line and the lanes are cars with these numbers instead of big and small ones."""
+    wide = {"B": 1.25, "s": 0.9}
+    size = (lambda c: 1.3) if numbers else wide.get
+    total = sum(size(c) for c in line)
+    long = max(sum(size(c) for c in lane) for lane in lanes)
+    W = total + long + 2.2
+    sc = anim.Scene(W, 5, scale=460 / W, margin=6)
+    big = 460 / W * 1.05                                                                         # emoji size
+    J = total + 0.3                                                                              # the junction
+    sc.actor("road", [anim.poly([(0, 1.9), (J, 1.9), (J + 1, 0.3), (W, 0.3), (W, 1.5), (J + 1.7, 1.5), (J + 1.1, 2.5),
+                                 (J + 1.7, 3.5), (W, 3.5), (W, 4.7), (J + 1, 4.7), (J, 3.1), (0, 3.1)], fill="#f4ecd9")])
+    face = {"elephants": "🐘🐘", "cars": "🚚🚗"}.get(theme)
+
+    def body(c):
+        if numbers:
+            return [anim.poly([(-0.55, -0.3), (0.55, -0.3), (0.55, 0.1), (0.3, 0.1), (0.15, 0.42), (-0.35, 0.42), (-0.55, 0.1)],
+                              fill="#cfe3fa"), anim.text(-0.05, 0.02, c, big * 0.62)]
+        return [anim.text(0, 0 if c == "B" else -0.12, face[c == "s"], big if c == "B" else big * 0.58, mirror=True)]
+    slots = []                                            # the places in the picture, from the front
+    for m, (lane, y) in enumerate(zip(lanes, (4.1, 0.9))):
+        x, row_ = J + 1.75, []
+        for i, c in enumerate(lane):
+            row_.append((x + size(c) / 2, y))
+            sc.actor(f"free{m}{i}", [anim.rect(-size(c) / 2 + 0.04, -0.5, size(c) - 0.08, 1, fill="#ffe27a", width=0)],
+                     x=row_[-1][0], y=y, o=0)
+            sc.actor(f"slot{m}{i}", body(c), x=row_[-1][0], y=y, o=0.3)
+            x += size(c)
+        slots.append(row_)
+    x, start = 0.15, []
+    for i, c in enumerate(line):
+        start.append(x + size(c) / 2)
+        x += size(c)
+        sc.actor(f"e{i}", body(c), x=start[-1], y=2.5)
+    way = send_off(line, lanes)
+    n, left = len(line), [len(lanes[0]), len(lanes[1])]
+    word = (lambda c: f"car {c}") if numbers else (lambda c: "big" if c == "B" else "small")
+    sc.step("Nobody can overtake. So we send them off one by one from the front and look for a place for each in the picture "
+            "(the pale ones).")
+    for k, m in enumerate(way):
+        i, left[m] = n - 1 - k, left[m] - 1
+        say = (f"Car {line[i]} drives off next. It takes the next place in {'the upper' if m == 0 else 'the lower'} lane." if numbers else
+               f"Number {k + 1} from the front is {word(line[i])}. There is a place for it.")
+        px, py = slots[m][left[m]]
+        sc.step(say, [anim.move(f"e{i}", x=J + 0.4, y=2.5)],
+                [anim.move(f"e{i}", x=px, y=py), anim.move(f"slot{m}{left[m]}", o=0)], ms=600)
+    if len(way) == n:
+        sc.step("Everyone has a place. This picture can be!")
+    else:
+        i, nxt = n - 1 - len(way), [(m, left[m] - 1) for m in (0, 1) if left[m]]
+        names = [word(lanes[m][j]) if numbers else f"a {word(lanes[m][j])} one" for m, j in nxt]
+        here = names[0] if len(set(names)) == 1 else " and ".join(names)
+        sc.step(f"{'Next is' if numbers else f'Number {len(way) + 1} from the front is'} {word(line[i])}. But the next free place"
+                f"{'s are' if len(nxt) == 2 else ' is'} for {here}. Nobody can overtake, so this can never be.",
+                [anim.move(f"e{i}", x=J + 0.4, y=2.5)], [anim.move([f"free{m}{j}" for m, j in nxt], o=1)])
+    sc.ending(f"{line} {lanes}")
+    return sc.data
 
 
 # ---------------------------------------------------------------- easier variants
@@ -277,7 +359,9 @@ def numbered_cars(rng, harder):
     ways = set()
     for t in product((0, 1), repeat=n):
         ways.add(show(([v for v, k in zip(nums, t) if k == 0], [v for v, k in zip(nums, t) if k == 1])))
-    return Question(text=text, figure=f.drawing(), choices=choices, answer=ai, solution=sol,
+    scene = animate_junction([str(v) for v in reversed(nums)], [[str(v) for v in reversed(l)] for l in (a, b)], "", numbers=True)
+    return Question(text=text, animation=scene,
+                    figure=f.drawing(), choices=choices, answer=ai, solution=sol,
                     check=lambda i: choices[i] not in ways)
 
 

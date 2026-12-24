@@ -11,10 +11,11 @@ square too many or in the wrong place.
 from itertools import combinations
 
 from kangaroo.choices import Choices
-from kangaroo import Question, numeric_choices, text_choices, value_check, variant
+from kangaroo import Question, anim, numeric_choices, text_choices, value_check, variant
 from kangaroo.figures import GREY, row
+from kangaroo.fitting import Fit, fill_scene
 from kangaroo.polyomino import (can_tile, draw_shape, makes_rectangle, neighbours, normalize,
-                                orientations, random_shape, same_shape)
+                                orientations, random_shape, same_shape, tilings)
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2007 Q8",
@@ -22,7 +23,7 @@ META = {
     "topics": ["spatial", "geometry"],
     "keywords": ["completing a rectangle", "pieces that fit"],
     "sticker": ("🪟", "Rectangle fixer"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NOTE = "Pieces may be turned and flipped over."
@@ -110,6 +111,50 @@ def _show(p, rng):
     return rng.choice(orientations(p, flip=False))
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_complete(w, h, given, good, shown):
+    """The rectangle around the grey piece appears, and the missing part goes in. shown: the piece as it is drawn."""
+    f = Fit(rect(w, h) - given, [shown], [(given, "#c4c4c4")])
+    gap = sorted(rect(w, h) - given)
+    f.sc.step(f"Imagine the whole rectangle around the grey piece: {w} × {h} = {w * h} squares.")
+    f.sc.step(f"The grey piece has {len(given)}. So {w * h} - {len(given)} = {len(gap)} squares are missing, in exactly this shape "
+              "(yellow).", [f.colour(gap)])
+    ph, how = f.phases(0, good)
+    f.sc.step(f"This piece has the same shape. {how[0].upper() + how[1:] + ', it' if how else 'It'} fits exactly.", *ph)
+    f.sc.ending(f"{sorted(given)} {sorted(shown)}")
+    return f.sc.data
+
+
+def animate_missing(w, h, given, ans):
+    sc = anim.Scene(w, h, scale=min(50, 300 / h, 440 / w), margin=14)
+    for i, (x, y) in enumerate(sorted(given)):
+        sc.actor(f"g{i}", [anim.rect(0, 0, 1, 1, fill="#c4c4c4")], x=x, y=y)
+    gap = sorted(rect(w, h) - given, key=lambda c: (-c[1], c[0]))
+    for i, (x, y) in enumerate(gap):
+        sc.actor(f"m{i}", [anim.rect(0, 0, 1, 1, fill="#ffe27a"), anim.text(0.5, 0.5, i + 1, 18)], x=x, y=y, o=0)
+    sc.actor("frame", [anim.poly(anim.bar((0, 0), (w, 0), 0.08), anim.bar((0, h), (w, h), 0.08), anim.bar((0, 0), (0, h), 0.08),
+                                 anim.bar((w, 0), (w, h), 0.08), fill="#d62828", width=0)], o=0)
+    sc.step(f"The grey piece has {len(given)} squares.")
+    sc.step(f"Draw the smallest rectangle around it: {w} × {h} = {w * h} squares.", [anim.move("frame", o=1)])
+    sc.step("Now count the empty squares inside.", *[[anim.move(f"m{i}", o=1)] for i in range(len(gap))], ms=450)
+    sc.step(f"{w * h} - {len(given)} = {ans}: the piece must have {ans} squares.")
+    return sc.data
+
+
+def _copies_scene(piece, n):
+    """Two copies of the piece make a rectangle."""
+    w, h, sol = next((w, 2 * n // w, sol) for w in range(2 * n, 0, -1) if 2 * n % w == 0
+                     for sol in [tilings(rect(w, 2 * n // w), [piece, piece])] if sol)
+    return animate_two(w, h, [piece, piece], [c for _, c in sorted(sol[0], key=lambda t: t[0])],
+                       f"Two copies have {n} + {n} = {2 * n} squares. That can be a {w} × {h} rectangle.",
+                       f"No gap, and nothing sticks out: two copies make a {w} × {h} rectangle.")
+
+
+def animate_two(w, h, pieces, cells, begin, end):
+    """Two pieces make the w x h rectangle; cells: where each of them goes."""
+    return fill_scene(rect(w, h), pieces, list(enumerate(cells)), begin, end)
+
+
 @variant(difficulty=1,
          key_idea="Imagine the rectangle around the grey piece: the missing part has an exact shape and size, and the right piece may be turned.")
 def complete_rectangle(rng, harder):
@@ -140,7 +185,9 @@ def complete_rectangle(rng, harder):
            f"Piece {'ABCDE'[k_ans]} (turned) fills it; the others have a square too many, too few, "
            f"or in the wrong place.")
     shown = [_show(o, rng) for o in opts]
-    return Question(text=text, figure=draw_shape(normalize(given), scale=13, fill=GREY),
+    scene = animate_complete(w, h, given, good, shown[k_ans])
+    return Question(text=text, animation=scene,
+                    figure=draw_shape(normalize(given), scale=13, fill=GREY),
                     choices=Choices([f"piece {c}" for c in "ABCDE"], {i: _off_by(o, good) for i, o in enumerate(opts) if i != k_ans}),
                     answer=k_ans, choice_figures=[draw_shape(o, scale=12) for o in shown], solution=sol,
                     check=lambda i: makes_rectangle(given, shown[i]))
@@ -177,7 +224,9 @@ def squares_missing(rng, harder):
     g = normalize(given)
     smallest = min(W * H for W in range(1, 3 * w) for H in range(1, 3 * h)
                    if all(x < W and y < H for x, y in g))          # every rectangle the piece fits in
-    return Question(text=text, figure=draw_shape(normalize(given), scale=14, fill=GREY), after_figure=after,
+    scene = animate_missing(w, h, given, ans)
+    return Question(text=text, animation=scene,
+                    figure=draw_shape(normalize(given), scale=14, fill=GREY), after_figure=after,
                     choices=choices, answer=ai, solution=sol, check=value_check(choices, smallest - len(g)))
 
 
@@ -211,7 +260,11 @@ def two_make_rectangle(rng, harder):
     sol = (f"Pieces {good[0] + 1} and {good[1] + 1} have {len(pieces[good[0]]) + len(pieces[good[1]])} squares "
            f"together and fit into a {w} × {h} rectangle. No other pair does.")
     pair = lambda lab: [shown[int(x) - 1] for x in lab.split(" and ")]
-    return Question(text=text, figure=row(figs, gap=18), choices=choices, answer=ai, solution=sol,
+    scene = animate_two(w, h, [shown[pieces.index(a)], shown[pieces.index(b)]], sp,
+                        f"These two pieces have {len(a)} + {len(b)} = {w * h} squares. That can be a {w} × {h} rectangle.",
+                        f"No gap, and nothing sticks out: a {w} × {h} rectangle.")
+    return Question(text=text, animation=scene,
+                    figure=row(figs, gap=18), choices=choices, answer=ai, solution=sol,
                     check=lambda i: makes_rectangle(*pair(choices[i])))
 
 
@@ -249,6 +302,8 @@ def two_copies(rng, harder):
            + f". Only two copies of piece {'ABCDE'[k]} fit together like that.")
     shown = [_show(o, rng) for o in opts]
     copies = {i: "miss that two copies of this piece leave a gap or stick out" for i in range(5) if i != k}
-    return Question(text=text, choices=Choices([f"piece {c}" for c in "ABCDE"], copies), answer=k,
+    scene = _copies_scene(shown[k], n)
+    return Question(text=text, animation=scene,
+                    choices=Choices([f"piece {c}" for c in "ABCDE"], copies), answer=k,
                     choice_figures=[draw_shape(o, scale=12) for o in shown], solution=sol,
                     check=lambda i: makes_rectangle(shown[i], shown[i]))

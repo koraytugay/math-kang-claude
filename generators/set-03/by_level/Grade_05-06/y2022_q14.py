@@ -17,7 +17,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 from kangaroo.figures import row
 
@@ -29,7 +29,7 @@ META = {
     "keywords": ["turned water tank", "water depth", "volume"],
     "sticker": ("🌊", "Water turner"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 WATER = colors.Color(0.5, 0.72, 0.95)
@@ -104,6 +104,68 @@ def usable(mist, right):
     return list(out.items())
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_turn(a, c, low, unit, show_depth, end, lay=False):
+    """The tank from the front (the side b, which we do not see, stays the same). It lies on its side c with water `low` high,
+    then stands on its side a. The water is cut into c / a equal parts, which are put on top of each other (lay: the
+    other way round, they are put next to each other). show_depth(k): the depth of k parts, as a label."""
+    k = c // a
+    sc = anim.Scene(2.2 * c + a, c + 0.5, scale=430 / (2.2 * c + a), margin=26)
+    px = (2.2 * c + a) / 430
+    X = 2.2 * c                                                                                # the standing tank
+    lying, standing = [(i * a, 0) for i in range(k)], [(X, i * low) for i in range(k)]
+    first, last = (standing, lying) if lay else (lying, standing)
+    box = lambda w, h: anim.poly(                                               # noqa: E731
+        anim.bar((0, 0), (0, h), 3 * px), anim.bar((w, 0), (w, h), 3 * px), anim.bar((0, 0), (w, 0), 3 * px),
+        anim.bar((0, h), (w, h), 3 * px), fill="#222", width=0)
+    for i in range(k):
+        sc.actor(f"w{i}", [anim.rect(0, 0, a, low, fill=["#7fb8f0", "#a9d2f5"][i % 2], width=0.7)], x=first[i][0], y=first[i][1])
+    sc.actor("lies", [box(c, a), anim.text(c / 2, -14 * px, f"{c} {unit}", 16)], o=0 if lay else 1)
+    sc.actor("stands", [box(a, c), anim.text(a / 2, -14 * px, f"{a} {unit}", 16)], x=X, o=1 if lay else 0)
+    # the tank that turns: around the point where its lower corners meet
+    w0, h0 = (a, c) if lay else (c, a)
+    sc.actor("turning", [box(w0, h0)], x=X if lay else 0, y=0, o=0)
+    was, now = ("stands", "lies") if lay else ("lies", "stands")
+    name = f"The base was {(a if lay else c)} {unit} long, now it is {(c if lay else a)} {unit}: {k} times as {'long' if lay else 'short'}."
+    sc.step("We look at the tank from the front. " + (f"The water is {show_depth(k)} deep." if lay else f"The water is {show_depth(1)} deep."))
+    if lay:                                               # turn to the left, then down on its long side
+        sc.step(f"Now the tank is turned. {name}", [anim.move("turning", o=1)],
+                [anim.move("turning", x=c, y=0)], [anim.turn(["turning"], (c, 0), -90)],
+                [anim.move("lies", o=1), anim.move("turning", o=0), anim.move("stands", o=0.35)])
+    else:
+        sc.step(f"Now the tank is turned. {name}", [anim.move("turning", o=1)], [anim.move("turning", x=X - c, y=0)],
+                [anim.turn(["turning"], (X, 0), 90)],
+                [anim.move("stands", o=1), anim.move("turning", o=0), anim.move("lies", o=0.35)])
+    order = list(range(k - 1, -1, -1)) if lay else list(range(k))
+    sc.step(f"The water stays the same. Cut it into {k} equal parts and put them " + ("next to each other." if lay else
+            "on top of each other."), *[[anim.move(f"w{i}", x=last[i][0], y=last[i][1], hop=0.3 * a)] for i in order],
+            ms=min(900, 3600 // k))
+    sc.step(end)
+    return sc.data
+
+
+def animate_layers(w, dep, h, d, total, end, count=False):
+    """Layer by layer. Left: one layer from above. Right: the tank from the front, d layers of water.
+    count: the water is poured in until `total` litres are used."""
+    sc = anim.Scene(2 * w + 2.5, max(h, dep) + 1.2, scale=min(40, 380 / (2 * w + 2.5)), margin=48)
+    X, one = w + 2.5, w * dep
+    sc.actor("top", [anim.rect(x, y, 1, 1, fill="#a9d2f5") for y in range(dep) for x in range(w)]
+             + [anim.text(w / 2, dep + 0.55, "one layer from above", 14)], o=0)
+    for j in range(d):
+        sc.actor(f"l{j}", [anim.rect(x, 0, 1, 1, fill=["#7fb8f0", "#a9d2f5"][j % 2]) for x in range(w)], x=X, y=j + 1.5, o=0)
+        sc.actor(f"n{j}", [anim.text(0, 0, one * (j + 1), 16)], x=X - 0.5, y=j + 0.5, o=0)
+    sc.actor("tank", [anim.poly(anim.bar((0, 0), (0, h), 0.08), anim.bar((w, 0), (w, h), 0.08), anim.bar((0, 0), (w, 0), 0.08),
+                                fill="#222", width=0), anim.text(w / 2, h + 0.55, "the tank from the front", 14)], x=X)
+    sc.step(f"One layer on the base has {w} × {dep} = {one} cubes. That is {one} litres.", [anim.move("top", o=1)])
+    for j in range(d):
+        left = total - one * (j + 1)
+        sc.step(f"{'1 layer' if j == 0 else f'{j + 1} layers'}: {one * (j + 1)} litres."
+                + ((f" {left} litres are left to pour in." if left else " All the water is in.") if count else ""),
+                [anim.move(f"l{j}", y=j, o=1)], [anim.move(f"n{j}", o=1)])
+    sc.step(end)
+    return sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="Count the cubes in one layer on the base, then multiply by the number of layers.")
 def litres(rng, harder):
@@ -127,7 +189,9 @@ def litres(rng, harder):
             "1 dm holds 1 litre of water.\n\nHow many litres of water are in the tank?")
     sol = f"One layer has {w} × {dep} = {w * dep} cubes. The water is {d} layers deep: {d} × {w * dep} = {right} litres."
     count = sum(1 for _ in range(w) for _ in range(dep) for _ in range(d))
-    return Question(text=text, figure=tank(w, dep, h, d, 90 / max(w, h), "dm", f"{d} dm"), choices=choices,
+    scene = animate_layers(w, dep, h, d, right, f"The water is {d} layers deep: {d} × {w * dep} = {right} litres.")
+    return Question(text=text, animation=scene,
+                    figure=tank(w, dep, h, d, 90 / max(w, h), "dm", f"{d} dm"), choices=choices,
                     answer=ai, solution=sol, check=value_check(choices, count))
 
 
@@ -158,7 +222,9 @@ def pour(rng, harder):
     left, layers = total, 0
     while left > 0:
         left, layers = left - w * dep, layers + 1
-    return Question(text=text, figure=tank(w, dep, h, 0, 90 / max(w, h), "dm"), choices=choices, answer=ai,
+    scene = animate_layers(w, dep, h, d, total, f"{total} litres make {d} layers, and each layer is 1 dm deep: the water is {d} dm deep.", True)
+    return Question(text=text, animation=scene,
+                    figure=tank(w, dep, h, 0, 90 / max(w, h), "dm"), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, layers))
 
 
@@ -188,7 +254,10 @@ def turn_dm(rng, harder):
             "the water now?")
     sol = (f"There are {c} × {b} × {d} = {water} litres of water. The new base is {a} × {b} = {a * b}, so the water is "
            f"{water} ÷ {a * b} = {right} dm deep.")
-    return Question(text=text, figure=two_tanks(t, d, right, "dm", (f"{d} dm", "?")), choices=choices, answer=ai,
+    scene = animate_turn(a, c, d, "dm", lambda k: f"{k * d} dm",
+                         f"{c // a} parts on top of each other: {c // a} × {d} = {right}. The water is {right} dm deep now.")
+    return Question(text=text, animation=scene,
+                    figure=two_tanks(t, d, right, "dm", (f"{d} dm", "?")), choices=choices, answer=ai,
                     solution=sol, check=lambda i: int(choices[i].split()[0]) * a * b == water)
 
 
@@ -222,7 +291,10 @@ def contest(rng, harder):
     sol = (f"The base was {c} m × {b} m, now it is {a} m × {b} m. That is {k} times smaller, so the same water is {k} "
            f"times as deep: {k} × {d} cm = {eq}.")
     water = (100 * b) * (100 * c) * d       # cubes of 1 cm
-    return Question(text=text, figure=two_tanks(t, d / 100, right / 100, "m", (f"{d} cm", "?")), choices=choices,
+    scene = animate_turn(a, c, d / 100, "m", lambda k: show(k * d),
+                         f"{k} parts on top of each other: {k} × {d} cm = {eq}. That is how deep the water is now.")
+    return Question(text=text, animation=scene,
+                    figure=two_tanks(t, d / 100, right / 100, "m", (f"{d} cm", "?")), choices=choices,
                     answer=ai, solution=sol, check=lambda i: (100 * a) * (100 * b) * to_cm(choices[i]) == water)
 
 
@@ -256,6 +328,10 @@ def lay_down(rng, harder):
     sol = (f"The base was {a} m × {b} m, now it is {c} m × {b} m. That is {k} times bigger, so the same water is {k} "
            f"times less deep: {start}{deep} ÷ {k} = {d} cm.")
     water = (100 * a) * (100 * b) * deep
-    return Question(text=text, figure=two_tanks(t, d / 100, deep / 100, "m", ("?", show(deep)), True),
+    scene = animate_turn(a, c, d / 100, "m", lambda k: show(k * d),
+                         f"The {k} parts lie next to each other. Each is {deep} ÷ {k} = {d} cm high, so the water is {d} cm deep now.",
+                         lay=True)
+    return Question(text=text, animation=scene,
+                    figure=two_tanks(t, d / 100, deep / 100, "m", ("?", show(deep)), True),
                     choices=choices, answer=ai, solution=sol,
                     check=lambda i: (100 * b) * (100 * c) * to_cm(choices[i]) == water)

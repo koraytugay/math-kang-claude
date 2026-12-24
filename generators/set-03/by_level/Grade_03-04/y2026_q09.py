@@ -19,7 +19,8 @@ from reportlab.lib import colors
 from kangaroo import Fig, Question, numeric_choices, value_check, variant
 from kangaroo.choices import Choices
 from kangaroo.figures import column, row
-from kangaroo.polyomino import covers, orientations, place_inside, placements, random_shape, same_shape
+from kangaroo.fitting import Fit, fill_scene
+from kangaroo.polyomino import covers, orientations, place_inside, placements, random_shape, same_shape, tilings
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2026 Q9",
@@ -29,7 +30,7 @@ META = {
     "keywords": ["piece left over", "puzzle pieces", "count the squares"],
     "sticker": ("💝", "Heart puzzler"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 RED = colors.Color(0.9, 0.16, 0.16)
@@ -190,6 +191,57 @@ def _sizes_text(shown, labels):
     return " + ".join(str(len(p)) for p in shown) + f" = {sum(len(p) for p in shown)}"
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_puzzle(n, mask, hole, shown, out, begin, end):
+    """The pieces fill the white squares; out: the ones that are left over."""
+    keep = [i for i in range(len(shown)) if i not in out]
+    used = [(keep[i], cells) for i, cells in tilings(hole, [shown[i] for i in keep])[0]]
+    sky = {(x, y) for x in range(n) for y in range(n)} - mask
+    return fill_scene(hole, shown, used, begin, end, base=[(sky, "#dcedf8"), (mask - hole, "#e8716b")], sizes=True)
+
+
+def animate_lost(n, mask, hole, have, end):
+    """The four pieces go in; the squares that stay white are the lost piece."""
+    sky = {(x, y) for x in range(n) for y in range(n)} - mask
+    f = Fit(hole, have, [(sky, "#dcedf8"), (mask - hole, "#e8716b")], sizes=True)
+    f.sc.step(f"Count the white squares: there are {len(hole)}. Under every piece you see how many squares it has.")
+
+    def lay(i, left):                                         # one way to lay the pieces so that one group is left
+        if i == len(have):
+            return [] if _connected(left) else None
+        for p in placements(left, have[i]):
+            rest = lay(i + 1, left - p)
+            if rest is not None:
+                return [(i, p)] + rest
+        return None
+    left = set(hole)
+    for j, (i, cells) in enumerate(lay(0, frozenset(hole))):
+        ph, how = f.phases(i, cells)
+        left -= cells
+        f.sc.step(f"A piece with {len(cells)} goes in{f' ({how})' if how else ''}: {len(left)} white squares are left.", *ph)
+    f.sc.step(end, [f.colour(left)])
+    return f.sc.data
+
+
+def _connected(cells):
+    todo, seen = [min(cells)] if cells else [], set()
+    while todo:
+        x, y = c = todo.pop()
+        if c in cells and c not in seen:
+            seen.add(c)
+            todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+    return len(seen) == len(cells)
+
+
+def _count(hole, shown):
+    return (f"There are {len(hole)} white squares. The pieces have {' + '.join(str(len(p)) for p in shown)} = "
+            f"{sum(map(len, shown))} squares.")
+
+
+def _squares(k):
+    return f"{k} square{'' if k == 1 else 's'}"
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Count the squares: all the pieces minus the empty squares is the size of the piece left over; then check the others fit.")
@@ -214,7 +266,12 @@ def leave_out(rng, harder):
     big = max(range(5), key=lambda i: len(shown[i]))
     mistakes = {big: "leave out the biggest piece"} if big != k and \
         sum(len(p) == len(shown[big]) for p in shown) == 1 else {}
-    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=Choices(labels, mistakes),
+    scene = animate_puzzle(n, mask, hole, shown, [k], [_count(hole, shown),
+                           f"{total} - {len(hole)} = {len(shown[k])}. So the piece left over has {_squares(len(shown[k]))}. "
+                           "Check that the others fit."],
+                           f"All the white squares are filled. The piece with {_squares(len(shown[k]))} is left over.")
+    return Question(text=text, animation=scene,
+                    figure=figure(n, mask, hole, shown, labels), choices=Choices(labels, mistakes),
                     answer=k, solution=sol, check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j != i]))
 
 
@@ -241,7 +298,12 @@ def same_size(rng, harder):
            f"{labels[max(k, twin[0])]} both have {s}. Without {labels[twin[0]]} the pieces do not fit "
            f"into the white shape; without {labels[k]} they do. So {he} leaves out {labels[k]}.")
     mistakes = {twin[0]: "count the squares but not check that the other pieces fit"}
-    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=Choices(labels, mistakes),
+    scene = animate_puzzle(n, mask, hole, shown, [k], [_count(hole, shown),
+                           f"{total} - {len(hole)} = {s}. So the piece left over has {s} squares. But two pieces have {s}! "
+                           "So try which one fits."],
+                           "All the white squares are filled. The piece that is still below is left over.")
+    return Question(text=text, animation=scene,
+                    figure=figure(n, mask, hole, shown, labels), choices=Choices(labels, mistakes),
                     answer=k, solution=sol, check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j != i]))
 
 
@@ -299,7 +361,9 @@ def missing_size(rng, harder):
                 ans + 1, ans - 1, ans + 2]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, unit=("square", "squares"), order="asc")
     found = _left_after(hole, have)
-    return Question(text=text, figure=figure(n, mask, hole, have, labels), choices=choices, answer=ai,
+    scene = animate_lost(n, mask, hole, have, f"{h} - {t} = {ans}. The lost piece has {_squares(ans)}.")
+    return Question(text=text, animation=scene,
+                    figure=figure(n, mask, hole, have, labels), choices=choices, answer=ai,
                     solution=sol, check=lambda i: found == {int(choices[i].split()[0])})
 
 
@@ -332,7 +396,13 @@ def two_left(rng, harder):
     sol = (f"There are {len(hole)} white squares and the six pieces have {total}, so the two pieces left out "
            f"have {total - len(hole)} squares together. Of the pairs with that many squares, only without "
            f"{labels[right[0]]} and {labels[right[1]]} do the other four fit into the white shape.")
-    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=Choices(words, mistakes),
+    scene = animate_puzzle(n, mask, hole, shown, right, [_count(hole, shown),
+                           f"{total} - {len(hole)} = {total - len(hole)}. So the two pieces left over have {total - len(hole)} "
+                           "squares together. Now try which pieces fit."],
+                           f"All the white squares are filled. The two pieces still below are left over: "
+                           f"{len(shown[right[0]])} + {len(shown[right[1]])} = {total - len(hole)} squares.")
+    return Question(text=text, animation=scene,
+                    figure=figure(n, mask, hole, shown, labels), choices=Choices(words, mistakes),
                     answer=k, solution=sol,
                     check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j not in opts[i]]))
 
@@ -356,5 +426,8 @@ def all_same(rng, harder):
            f"{', '.join(labels[i] for i in range(5) if i != k)} fill the white squares exactly, "
            f"so {he} leaves out {labels[k]}.")
     choices = Choices(labels, {i: "miss that the other pieces leave a gap without this one" for i in range(5) if i != k})
-    return Question(text=text, figure=figure(n, mask, hole, shown, labels), choices=choices,
+    scene = animate_puzzle(n, mask, hole, shown, [k], f"Every piece has {s} squares, so counting does not help. Try where there is "
+                           "little room.", "All the white squares are filled. The piece that is still below is left over.")
+    return Question(text=text, animation=scene,
+                    figure=figure(n, mask, hole, shown, labels), choices=choices,
                     answer=k, solution=sol, check=lambda i: covers(hole, [p for j, p in enumerate(shown) if j != i]))

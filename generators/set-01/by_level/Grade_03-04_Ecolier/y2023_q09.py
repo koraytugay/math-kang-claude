@@ -14,9 +14,10 @@ arm), match slanted edges with slanted edges, and check with the area (count hal
 The variants use pieces made of squares and half squares (the original's A and B have steeper
 cuts; the reasoning is the same).
 """
-from kangaroo import Question, numeric_choices, variant, warmup, value_check
+from kangaroo import Question, anim, numeric_choices, value_check, variant, warmup
 from kangaroo.choices import Choices
 from kangaroo import halfsquares as hs
+from kangaroo.fitting import YELLOW, Fit
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2023 Q9",
@@ -25,7 +26,7 @@ META = {
     "topics": ["geometry", "spatial", "area"],
     "keywords": ["fill the shape", "jigsaw pieces", "which piece fits"],
     "sticker": ("🧱", "Brick layer"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 LETTERS = "ABCDE"
@@ -79,6 +80,55 @@ def _piece_fig(p, rng, turn, scale=13):
     return hs.draw(shown, scale=scale), shown
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def _fill(region, pieces):
+    """One way to fill the shape, without turning a piece over if that is possible."""
+    return next(s[0] for s in (hs.tilings(region, pieces, flip=f, limit=1) for f in (False, True)) if s)
+
+
+def animate_dot(region, shown, sol, dot, ans):
+    f = Fit(region, shown, dot=dot)
+    f.sc.step("Which piece will lie on the dot? Fill the shape, and always go where there is little room.")
+    f.fill(f.tiled(sol))
+    f.sc.step("The shape is full. The yellow piece lies on the dot.", [anim.move(f"p{ans}", f=YELLOW)])
+    f.sc.ending(f"{sorted(region)} {dot}")
+    return f.sc.data
+
+
+def animate_gap(gap, placed, piece):
+    f = Fit(gap, [piece], [(p, "#c7c7c7") for p in placed])
+    n = hs.area2(gap)
+    f.sc.step(f"Count the half squares of the white gap: {n}. The piece must have {n} too.")
+    ph, how = f.phases(0, gap)
+    f.sc.step(f"This piece has {n} half squares, and its slanted edges are in the right places. "
+              f"{how[0].upper() + how[1:] + ', it' if how else 'It'} fits exactly.", *ph)
+    f.sc.ending(f"{sorted(gap)} {sorted(piece)}")
+    return f.sc.data
+
+
+def animate_spare(region, shown, ans):
+    keep = [i for i in range(len(shown)) if i != ans]
+    f = Fit(region, shown, sizes=True)
+    f.sc.step(f"The shape has {hs.area2(region)} half squares. Under every piece you see how many it has.")
+    f.fill([(keep[i], c) for i, c in f.tiled(_fill(region, [shown[i] for i in keep]))])
+    f.sc.step("The shape is full. The yellow piece is left over.", [anim.move(f"p{ans}", f=YELLOW)])
+    f.sc.ending(f"{sorted(region)} {sorted(shown[ans])}")
+    return f.sc.data
+
+
+def animate_tiles(shape, tile, n):
+    f = Fit(shape, [tile] * n)
+    f.sc.step(f"The big shape has {hs.area2(shape)} half squares. One small piece has {hs.area2(tile)}.")
+    left = hs.area2(shape)
+    for j, (i, cells) in enumerate(f.tiled(_fill(shape, [tile] * n))):
+        ph, how = f.phases(i, cells)
+        left -= hs.area2(tile)
+        f.sc.step(f"Piece number {j + 1}{f', {how}' if how else ''}: " + (f"{left} half square{'s are' if left > 1 else ' is'} left." if left else
+                  "the shape is full."), *ph, ms=700)
+    f.sc.step(f"{hs.area2(shape)} ÷ {hs.area2(tile)} = {n}: {n} pieces are needed.")
+    return f.sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=2,
          key_idea="Start where there is least room, like a corner or a narrow arm: only one piece fits there; then see what is left.")
@@ -111,7 +161,9 @@ def dot_piece(rng, harder):
         choices = Choices([f"piece {c}" for c in LETTERS],
                           {i: "guess from the look of the piece instead of fitting all of them"
                            for i in range(5) if i != ans})
-        return Question(text=text, figure=hs.outline(cells, scale=19, dot=dot), choices=choices,
+        scene = animate_dot(region, [s for _, s in figs], _fill(region, [s for _, s in figs]), dot, ans)
+        return Question(text=text, animation=scene,
+                        figure=hs.outline(cells, scale=19, dot=dot), choices=choices,
                         choice_figures=[f for f, _ in figs], answer=ans, solution=sol, check=check)
     raise RuntimeError("no puzzle found")
 
@@ -161,7 +213,9 @@ def missing_piece(rng, harder):
         if i != ans:
             mist[i] = ("pick a piece with the right size but the wrong shape" if len(o) == len(gap)
                        else "pick a piece that is too big or too small")
-    return Question(text=text, figure=fig, choices=Choices([f"piece {c}" for c in LETTERS], mist),
+    scene = animate_gap(gap, placed, shown[ans])
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=Choices([f"piece {c}" for c in LETTERS], mist),
                     choice_figures=[hs.draw(o, scale=13) for o in shown], answer=ans, solution=sol,
                     check=lambda i: bool(hs.tilings(gap, [shown[i]], flip=True, limit=1)))
 
@@ -197,7 +251,9 @@ def left_over(rng, harder):
         for i in range(5):
             if i != ans and i not in mist:
                 mist[i] = "leave out a piece that is needed"
-        return Question(text=text, figure=hs.outline(cells, scale=19), choices=Choices(
+        scene = animate_spare(region, shown, ans)
+        return Question(text=text, animation=scene,
+                        figure=hs.outline(cells, scale=19), choices=Choices(
                         [f"piece {c}" for c in LETTERS], mist), choice_figures=[hs.draw(o, scale=13) for o in shown],
                         answer=ans, solution=sol, check=lambda i, w=works: w[i])
     raise RuntimeError("no puzzle found")
@@ -264,7 +320,9 @@ def how_many_tiles(rng, harder):
         return len(tile) * m == len(shape) and bool(hs.tilings(shape, [tile] * m, flip=True, limit=1))
     from kangaroo.figures import row
     fig = row([hs.draw(shape, scale=19), hs.draw(tile, scale=19)], gap=24)
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
+    scene = animate_tiles(shape, tile, n)
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai, solution=sol, check=check)
 
 
 # ------------------------------------------------------------------ warm-ups

@@ -8,7 +8,9 @@ Core skill: reasoning with a balance - taking the same thing off both sides,
 substituting one kind of object for another, and turning a balance into a
 "1 X = n Y" fact.
 """
-from kangaroo import Question, numeric_choices, value_check, variant
+import math
+
+from kangaroo import Question, anim, numeric_choices, value_check, variant
 from kangaroo.figures import column, row
 from kangaroo.pictures import balance, legend
 from kangaroo.solve import balance_weights, only
@@ -19,7 +21,7 @@ META = {
     "topics": ["logic", "arithmetic", "balance"],
     "keywords": ["balance scales", "weights"],
     "sticker": ("⚖️", "Balance boss"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 # (small, big) object names: singular, plural
@@ -40,6 +42,211 @@ TRIPLES = [
 
 def n_of(k, names):
     return f"{k} {names[0] if k == 1 else names[1]}"
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+SIZE = {"dot": 0.62, "ball": 1.45, "box": 1.05}
+PAN, HALF = 5.6, 3.3                                  # the width of a plate, half the beam
+GROUPS = ["#ffd166", "#a9d2f5", "#b9e3b0", "#f4a09a"]
+
+
+class Scale:
+    """A balance whose plates move with everything on them. on: [left, right], lists of actor names."""
+
+    def __init__(self, left, right, tilt=0, names=()):
+        """names: [(kind, name)] for the legend."""
+        self.kind, self.n = {}, 0
+        self.sc = sc = anim.Scene(2 * HALF + PAN + 0.4, 9.7, scale=34, margin=8)
+        self.cx, self.by, self.tilt = HALF + PAN / 2 + 0.2, 4.1, tilt
+        slot = (2 * HALF + PAN + 0.4) / max(2, len(names))
+        sc.actor("foot", [anim.rect(self.cx - 1.4, 1.7, 2.8, 0.3, fill="#bbb"),
+                          anim.poly([(self.cx - 0.6, 2), (self.cx + 0.6, 2), (self.cx, self.by)], fill="#bbb")]
+                 + [s for i, (k, name) in enumerate(names) for s in
+                    (self._shape(k, 0.8 + i * slot, 0.75), anim.text(1.75 + i * slot + 0.1 * len(name), 0.75, name, 15))])
+        sc.actor("beam", [anim.rect(-HALF, -0.07, 2 * HALF, 0.14, fill="#555")], x=self.cx, y=self.by)
+        for i in (0, 1):
+            sc.actor(f"pan{i}", [anim.rect(-0.04, 0, 0.08, 0.7, fill="#555"), anim.poly([(-PAN / 2, 0.95), (-PAN / 2 + 0.25, 0.7),
+                     (PAN / 2 - 0.25, 0.7), (PAN / 2, 0.95), (PAN / 2 - 0.2, 0.82), (-PAN / 2 + 0.2, 0.82)], fill="#555")],
+                     x=self._pan(i)[0], y=self._pan(i)[1])
+        self.on = [[self.new(k) for k in side] for side in (left, right)]
+        self.moves()                                          # puts everything in its place
+        for a, (x, y) in self.place.items():
+            self._at(a, x, y)
+        if tilt:                                              # the beam starts tilted
+            sc.data["actors"][1]["at"]["r"] = 8 * tilt
+
+    def _at(self, name, x, y):
+        a = next(a for a in self.sc.data["actors"] if a["id"] == name)
+        a["at"].update(self.sc._px({"x": x, "y": y}))
+
+    def _shape(self, kind, x, y):
+        s = SIZE[kind] / 2
+        if kind == "box":
+            return anim.rect(x - s, y - s, 2 * s, 2 * s, fill="#c9b8e8")
+        return anim.poly(anim.disc(x, y, s, 20), fill="#8a6d4b" if kind == "dot" else "#fff")
+
+    def new(self, kind):
+        self.n += 1
+        name = f"{kind}{self.n}"
+        self.kind[name] = kind
+        self.sc.actor(name, [self._shape(kind, 0, 0)], o=1)
+        return name
+
+    def _pan(self, i):
+        t = math.radians(8 * self.tilt) * (1 if i else -1)
+        return self.cx + (HALF if i else -HALF), self.by - HALF * math.sin(t)
+
+    def moves(self, groups=0):
+        """Everything to its place on the plates (big things at the bottom). groups: the small things on that many piles."""
+        out, self.place = [], {}
+        for i, items in enumerate(self.on):
+            px, py = self._pan(i)
+            out.append(anim.move(f"pan{i}", y=py))
+            y0 = py + 0.82
+            if groups and any(self.kind[a] == "dot" for a in items):
+                for g in range(groups):
+                    mine, wide = items[g::groups], 2 if groups > 2 else 3
+                    for j, a in enumerate(mine):
+                        self.place[a] = (px + (g - (groups - 1) / 2) * PAN / groups + (j % wide - (wide - 1) / 2) * 0.66,
+                                         y0 + 0.31 + (j // wide) * 0.64)
+                continue
+            dots = [a for a in items if self.kind[a] == "dot"]
+            big = [a for a in items if a not in dots]
+            wide = sum(SIZE[self.kind[a]] + 0.06 for a in big)
+            cols = int((PAN - 0.3 - wide) / 0.66)
+            if big and dots and cols and -(-len(dots) // cols) <= (6 if cols > 2 else 3):      # the small ones next to the big
+                x = px - (wide + min(cols, len(dots)) * 0.66) / 2
+                for a in big:
+                    b = SIZE[self.kind[a]]
+                    self.place[a] = (x + b / 2 + 0.03, y0 + b / 2)
+                    x += b + 0.06
+                for j, a in enumerate(dots):
+                    self.place[a] = (x + 0.33 + j % cols * 0.66, y0 + 0.31 + j // cols * 0.63)
+                continue
+            rows, x = [[]], 0
+            for a in big + dots:
+                w = SIZE[self.kind[a]] + 0.06
+                if rows[-1] and x + w > PAN - 0.3:
+                    rows.append([])
+                    x = 0
+                rows[-1].append(a)
+                x += w
+            for r in rows:
+                if not r:
+                    continue
+                x = px - sum(SIZE[self.kind[a]] + 0.06 for a in r) / 2
+                for a in r:
+                    s = SIZE[self.kind[a]]
+                    self.place[a] = (x + s / 2 + 0.03, y0 + s / 2)
+                    x += s + 0.06
+                y0 += max(SIZE[self.kind[a]] for a in r)
+        return out + [anim.move(a, x=x, y=y, o=1) for a, (x, y) in self.place.items()]
+
+    def balance_to(self, tilt):
+        """The beam turns; call before moves()."""
+        deg, self.tilt = 8 * (tilt - self.tilt), tilt
+        return [anim.turn(["beam"], (self.cx, self.by), deg)] if deg else []
+
+    def take(self, i, kind, n):
+        """Take n things off plate i: they fade away upwards."""
+        gone = [a for a in self.on[i] if self.kind[a] == kind][-n:] if n else []
+        self.on[i] = [a for a in self.on[i] if a not in gone]
+        return [anim.move(a, by=(0, 1.2), o=0) for a in gone]
+
+    def swap(self, i, kind, for_kind, n):
+        """Every `kind` on plate i becomes n of `for_kind`. -> the phases."""
+        old = [a for a in self.on[i] if self.kind[a] == kind]
+        rest = [a for a in self.on[i] if a not in old]
+        new = [(self.new(for_kind), a) for a in old for _ in range(n)]
+        for a, was in new:                                    # they come out of the big one
+            self._at(a, *self.place[was])
+            next(x for x in self.sc.data["actors"] if x["id"] == a)["at"]["o"] = 0
+        self.on[i] = rest + [a for a, _ in new]
+        here = [anim.move([a for a, _ in new], o=1), anim.move(old, o=0)]
+        return [here, self.moves()]
+
+    def share(self, i, groups):
+        """The small things on plate i on equal piles, one pile and one big thing in each colour."""
+        big, small = [a for a in self.on[1 - i]], self.on[i]
+        paint = [anim.move([a for a in small[g::groups]] + [big[g]], f=GROUPS[g]) for g in range(groups)]
+        return [self.moves(groups), paint]
+
+
+def animate_add(a, q, r, m, sm, bg):
+    """r big things on the light plate make it level; take them off both plates again, then share."""
+    s = Scale(["dot"] * a, ["ball"] * q, tilt=1, names=[("dot", sm[0]), ("ball", bg[0])])
+    d = q - r
+    s.sc.step(f"{n_of(a, sm)} on the left, {n_of(q, bg)} on the right. The right plate is heavier.")
+    new = [s.new("ball") for _ in range(r)]
+    for b in new:
+        s._at(b, s.cx, 8)
+        next(x for x in s.sc.data["actors"] if x["id"] == b)["at"]["o"] = 0
+    s.on[0] += new
+    s.sc.step(f"Put {n_of(r, bg)} on the left plate: now the balance is level.", s.balance_to(0) + s.moves(), ms=1500)
+    s.sc.step(f"Take {n_of(r, bg)} off both plates. It stays level!", s.take(0, "ball", r) + s.take(1, "ball", r), s.moves())
+    s.sc.step(f"Left on the plates: {n_of(a, sm)} and {n_of(d, bg)}. They weigh the same.")
+    _share_out(s, 0, a, d, m, sm, bg)
+    return s.sc.data
+
+
+def _share_out(s, small_side, dots, d, m, sm, bg):
+    if d > 1:
+        s.sc.step(f"Share the {dots} {sm[1]} among the {d} {bg[1]}: {dots} ÷ {d} = {m}.", *s.share(small_side, d))
+    s.sc.step(f"One {bg[0]} weighs the same as {n_of(m, sm)}.")
+
+
+def animate_both(L, R, m, sm, bg):
+    """Take what both plates have in common off both, then share."""
+    s = Scale(L, R, names=[("dot", sm[0]), ("ball", bg[0])])
+    balls, dots = min(L.count("ball"), R.count("ball")), min(L.count("dot"), R.count("dot"))
+    s.sc.step("The balance is level. When we take the same things off both plates, it stays level.")
+    if balls:
+        s.sc.step(f"Take {n_of(balls, bg)} off both plates.", s.take(0, "ball", balls) + s.take(1, "ball", balls), s.moves())
+    if dots:
+        s.sc.step(f"Take {n_of(dots, sm)} off both plates.", s.take(0, "dot", dots) + s.take(1, "dot", dots), s.moves())
+    side = 0 if L.count("dot") > R.count("dot") else 1
+    d, left = abs(L.count("ball") - R.count("ball")), abs(L.count("dot") - R.count("dot"))
+    s.sc.step(f"Left on the plates: {n_of(left, sm)} and {n_of(d, bg)}. They weigh the same.")
+    _share_out(s, side, left, d, m, sm, bg)
+    return s.sc.data
+
+
+def animate_chain(n, k, c, big, med, sml):
+    s = Scale(["ball"], ["box"] * n, names=[("ball", big[0]), ("box", med[0]), ("dot", sml[0])])
+    s.sc.step(f"One {big[0]} weighs as much as {n_of(n, med)}.")
+    s.sc.step(f"One {med[0]} weighs as much as {n_of(k, sml)}. So swap every {med[0]} for {n_of(k, sml)}: it stays level.",
+              *s.swap(1, "box", "dot", k))
+    s.sc.step(f"Now there are {n} × {k} = {n * k} {sml[1]}. One {big[0]} weighs as much as {n * k} {sml[1]}."
+              + (f" So {n_of(c, big)}: {c} × {n * k} = {c * n * k} {sml[1]}." if c > 1 else ""))
+    return s.sc.data
+
+
+def animate_grams(a, b, k, w, W, ask_big, sm, bg):
+    s = Scale(["ball"] * a + ["dot"] * b, [], names=[("dot", sm[0]), ("ball", bg[0])])
+    s.sc.actor("weight", [anim.rect(-1.5, 0, 3, 1.3, fill="#dfe3e8"), anim.text(0, 0.65, f"{W} g", 20)],
+               x=s._pan(1)[0], y=s.by + 0.82)
+    units = a * k + b
+    s.sc.step(f"{n_of(a, bg)} and {n_of(b, sm)} weigh {W} g together.")
+    s.sc.step(f"One {bg[0]} weighs as much as {n_of(k, sm)}. So swap every {bg[0]} for {n_of(k, sm)}: the weight stays the same.",
+              *s.swap(0, "ball", "dot", k))
+    s.sc.step(f"Now there are only {sm[1]}: {a} × {k} + {b} = {units}. They weigh {W} g.")
+    s.sc.step(f"One {sm[0]} weighs {W} ÷ {units} = {w} g." + (f" One {bg[0]} is {k} of them: {k} × {w} = {k * w} g." if ask_big else ""))
+    return s.sc.data
+
+
+def animate_missing(a, b, c, k, ans, sm, bg):
+    s = Scale(["ball"] * a + ["dot"] * b, ["dot"] * c, tilt=-1, names=[("dot", sm[0]), ("ball", bg[0])])
+    s.sc.step(f"One {bg[0]} weighs as much as {n_of(k, sm)}. Swap every {bg[0]} for {n_of(k, sm)}.", *s.swap(0, "ball", "dot", k))
+    s.sc.step(f"The left plate is worth {a} × {k}{f' + {b}' if b else ''} = {n_of(a * k + b, sm)}. On the right there "
+              f"{'is' if c == 1 else 'are'} only {c}.")
+    new = [s.new("dot") for _ in range(ans)]
+    for x in new:
+        s._at(x, s.cx + HALF, 7.5)
+        next(y for y in s.sc.data["actors"] if y["id"] == x)["at"]["o"] = 0
+    s.on[1] += new
+    s.sc.step(f"Put {sm[1]} on the right plate until it is level: {a * k + b} - {c} = {ans}.", s.balance_to(0) + s.moves(), ms=1500)
+    s.sc.step(f"{n_of(ans, sm)} must be added.")
+    return s.sc.data
 
 
 @variant(difficulty=1,
@@ -73,7 +280,9 @@ def one_more_balances(rng, harder):
                 (d, f"stop after taking the {big} off both plates"), (q + r, f"count all the {bg[1]}")]
     choices, ai = numeric_choices(m, mistakes, rng, unit=sm, lo=1)
     w = only(balance_weights([(["dot"] * a + ["ball"] * r, ["ball"] * q)], ["dot", "ball"], {"dot": 1}, 100))
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
+    scene = animate_add(a, q, r, m, sm, bg)
+    return Question(text=text, animation=scene,
+                    figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, w["ball"]))
 
 
@@ -113,7 +322,9 @@ def both_sides(rng, harder):
                 (d, f"count the {bg[1]} that are left")]
     choices, ai = numeric_choices(m, mistakes, rng, unit=sm, lo=1)
     w = only(balance_weights([(L, R)], ["dot", "ball"], {"dot": 1}, 100))
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
+    scene = animate_both(L, R, m, sm, bg)
+    return Question(text=text, animation=scene,
+                    figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, w["ball"]))
 
 
@@ -141,7 +352,9 @@ def chain(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     w = only(balance_weights([(["ball"], ["box"] * n), (["box"], ["dot"] * k)], ["dot", "box", "ball"],
                              {"dot": 1}, 20))
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
+    scene = animate_chain(n, k, c, big, med, sml)
+    return Question(text=text, animation=scene,
+                    figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, c * w["ball"]))
 
 
@@ -179,7 +392,9 @@ def grams(rng, harder):
                   (ex(W, a + b * k), f"swap the wrong fruit: each {sm[0]} for {k} {bg[1]}")]
     choices, ai = numeric_choices(ans, wrong, rng, unit="g", lo=10, step=25 if w % 25 == 0 else 5)
     small = only(g for g in range(1, W + 1) if a * (k * g) + b * g == W)
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
+    scene = animate_grams(a, b, k, w, W, ask_big, sm, bg)
+    return Question(text=text, animation=scene,
+                    figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, k * small if ask_big else small))
 
 
@@ -213,5 +428,7 @@ def what_to_add(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
     big = only(balance_weights([(["ball"], ["dot"] * k)], ["dot", "ball"], {"dot": 1}, 20))["ball"]
     add = only(x for x in range(0, 100) if a * big + b == c + x)
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai,
+    scene = animate_missing(a, b, c, k, ans, sm, bg)
+    return Question(text=text, animation=scene,
+                    figure=fig, after_figure=after, choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, add))

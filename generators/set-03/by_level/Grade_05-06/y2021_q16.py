@@ -20,7 +20,7 @@ from itertools import product
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices
 
 META = {
@@ -30,7 +30,7 @@ META = {
     "keywords": ["two piles", "taking turns", "take it apart from the top"],
     "sticker": ("♟️", "Pile builder"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 DARK = colors.Color(0.25, 0.25, 0.25)
@@ -95,6 +95,82 @@ def draw(piles, letters=None, s=11.0):
                 f.d.contents[-1].fillColor = colors.white if c == "D" else colors.black
                 k += 1
     return f.drawing()
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+FILL = {"W": "#fff", "D": "#555"}
+
+
+def _off(piles, start):
+    """The longest way to take tokens off from the top, in turns: [pile, pile, ...]."""
+    best = []
+
+    def go(a, b, col, way):
+        nonlocal best
+        if len(way) > len(best):
+            best = way
+        if len(best) == sum(map(len, piles)):
+            return
+        if a and a[-1] == col:
+            go(a[:-1], b, OTHER[col], way + [0])
+        if b and b[-1] == col:
+            go(a, b[:-1], OTHER[col], way + [1])
+    go(*piles, last_colour(sum(map(len, piles)), start), [])
+    return best
+
+
+def animate_apart(piles, start, stop=None, letters=None):
+    """Take the tokens off from the top and lay them in a row. stop: only so many (which one was the last / before it)."""
+    n, h = sum(map(len, piles)), max(map(len, piles))
+    sc = anim.Scene(max(8, 1.35 * n + 0.2), h + 3.1, scale=min(44, 460 / (1.35 * n + 0.2)), margin=8)
+    mid = max(8, 1.35 * n + 0.2) / 2
+    at, k = {}, 0
+    sc.actor("floor", [anim.rect(mid - 3.2, 2.1, 6.4, 0.08, fill="#222", width=0)])
+    for i in range(n):                                       # the row: from the last token back to the first
+        sc.actor(f"slot{i}", [anim.rect(0, 0, 1.2, 0.75, fill="#eceef1", width=0.6)], x=0.15 + 1.35 * i, y=0.7)
+    sc.actor("words", [anim.text(0.75, 0.3, "last", 13), anim.text(0.15 + 1.35 * (n - 1) + 0.6, 0.3, "first", 13)])
+    for j, p in enumerate(piles):
+        for i, c in enumerate(p):
+            name = f"t{j}{i}"
+            at[j, i] = name
+            sc.actor(name, [anim.rect(-1.25, 0, 2.5, 0.96, fill=FILL[c])]
+                     + ([anim.poly(anim.disc(0, 0.48, 0.36), fill="#fff", width=0.8), anim.text(0, 0.48, letters[k], 16)]
+                        if letters else []), x=mid + (-1.55, 1.55)[j], y=2.2 + i)
+            k += 1
+    col = last_colour(n, start)
+    sc.step(f"{NAME[start][0].upper() + NAME[start][1:]} started, and they took turns. There are {n} tokens, so the last one was "
+            f"{NAME[col]}. Now go backwards!")
+    way, left = _off(piles, start), [len(piles[0]), len(piles[1])]
+    for t, j in enumerate(way[:stop]):
+        left[j] -= 1
+        words = ["The last token", "The token before it"][t] if t < 2 else "The one before that"
+        other = piles[1 - j][left[1 - j] - 1] if left[1 - j] else None
+        both = other == col and stop is None
+        sc.step(f"{words} was {NAME[col]}. " + ("Both on top are " + NAME[col] + ": take this one first." if both else
+                f"There is a {NAME[col]} one on top: take it off."),
+                [anim.move(at[j, left[j]], x=0.75 + 1.35 * t, y=0.7, sx=0.48, sy=0.78, hop=0.8)])
+        col = OTHER[col]
+    return sc, way, at, left, col
+
+
+def animate_piles(piles, start):
+    sc, way, at, left, col = animate_apart(piles, start)
+    if len(way) == sum(map(len, piles)):
+        sc.step("All the tokens are gone, always in turns. So these piles can be made!")
+    else:
+        tops = [at[j, left[j] - 1] for j in (0, 1) if left[j]]
+        sc.step(f"Now we need a {NAME[col]} token on top, but there is none"
+                + (", whichever way you try" if len(way) > 1 else "") + ". So these piles cannot be made!",
+                [anim.move(tops, by=(0, 0), hop=0.5)])
+    sc.ending(f"{piles} {start}")
+    return sc.data
+
+
+def animate_last(piles, start, back, letters, spot):
+    sc, way, at, left, col = animate_apart(piles, start, stop=back, letters=letters)
+    sc.step(f"So this token was placed {'last' if back == 1 else 'just before the last one'}.", [anim.move(at[spot], hop=0.4, by=(0, 0))])
+    sc.ending(f"{piles} {spot}")
+    return sc.data
 
 
 def why_ok(piles):
@@ -169,7 +245,9 @@ def pick(rng, h1, h2, start, want_bad):
                f"one, then {NAME[OTHER[last]]}, and so on. Only {N} can be taken apart completely; with the others "
                "you get stuck.")
         check = lambda i: opts[i] in forward
-    return Question(text=text, choices=Choices(list("ABCDE"), lab), choice_figures=[draw(p) for p in opts],
+    scene = animate_piles(odd, start)
+    return Question(text=text, animation=scene,
+                    choices=Choices(list("ABCDE"), lab), choice_figures=[draw(p) for p in opts],
                     answer=ai, solution=sol, check=check)
 
 
@@ -240,7 +318,8 @@ def last_token(rng, harder):
             ok |= tuple(p) == piles and log[-back] == (j, h_)
         return ok
 
-    return Question(text=text, figure=draw(piles, letters, s=17), answer=ai, solution=sol, check=check,
+    scene = animate_last(piles, start, back, letters, order[-1])
+    return Question(text=text, animation=scene, figure=draw(piles, letters, s=17), answer=ai, solution=sol, check=check,
                     choices=Choices([letters[k] for k in shown], lab))
 
 

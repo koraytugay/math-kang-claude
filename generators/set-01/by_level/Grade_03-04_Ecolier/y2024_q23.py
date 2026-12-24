@@ -11,9 +11,10 @@ number of cubes, so counting alone does not help.
 Printed in black and white: cubes are outlined, the sides are light grey.
 """
 from kangaroo.choices import Choices
-from kangaroo import Question, numeric_choices, value_check, variant
+from kangaroo import Question, anim, numeric_choices, value_check, variant
 from kangaroo.cubes import draw_cubes
-from kangaroo.polyomino import covers, normalize, orientations, same_shape, tilings
+from kangaroo.fitting import YELLOW, Fit, fill_scene
+from kangaroo.polyomino import covers, normalize, orientations, placements, same_shape, tilings
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2024 Q23",
@@ -21,7 +22,7 @@ META = {
     "topics": ["spatial", "geometry", "logic"],
     "keywords": ["building with parts", "fitting pieces"],
     "sticker": ("🏗️", "Master builder"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 PIECES = {
@@ -139,6 +140,80 @@ def _text(k):
             "He must use every part once, and he can turn the parts or flip them over. ")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_build(region, names):
+    pieces = [PIECES[n] for n in names]
+    return fill_scene(region, pieces, tilings(region, pieces)[0],
+                      f"The figure has {len(region)} cubes, and the parts have {' + '.join(str(len(p)) for p in pieces)} = {len(region)}. "
+                      "Now try if they fit.", "Every part is used and there is no gap. This figure can be made!", sizes=True)
+
+
+def _best_tries(region, pieces):
+    """Ways to put in all the parts but one: (used, last part), for every last part the way that looks closest."""
+    out = []
+    for last in range(len(pieces)):
+        first = [i for i in range(len(pieces)) if i != last]
+        ways = [([(i, p) for i, p in zip(first, ps)], frozenset(region).difference(*ps))
+                for ps in _lay(frozenset(region), [pieces[i] for i in first])]
+        if ways:                                    # what is left in one group if possible
+            used, left = min(ways, key=lambda w: (not connected(w[1]), sorted(map(sorted, w[1:]))))
+            out.append((used, last, left))
+    return out
+
+
+def _lay(region, pieces):
+    if not pieces:
+        return [[]]
+    return [[p] + rest for p in placements(region, pieces[0]) for rest in _lay(region - p, pieces[1:])]
+
+
+def animate_impossible(region, names):
+    """Two tries that nearly work: what is left never has the shape of the last part."""
+    pieces = [PIECES[n] for n in names]
+    f = Fit(region, pieces, sizes=True)
+    f.sc.step(f"The figure has {len(region)} cubes, and so have the parts together. So counting is not enough. Try to fill it!")
+    tries = _best_tries(region, pieces)[:2]
+    for t, (used, last, left) in enumerate(tries):
+        ph = []
+        for i, cells in used:
+            ph += f.phases(i, cells)[0]
+        f.sc.step(f"{'Put two parts in' if t == 0 else 'Try it with other parts'}. What is left (yellow) does not have the shape of the "
+                  "last part.", *ph, [f.colour(left)], ms=700)
+        f.sc.step("So that does not work. Take them out again.", f.back(*[i for i, _ in used]) + [f.colour(left, "#fff")])
+    f.sc.step("It is the same for every way you try: there is always a gap that no part fits. This figure cannot be made.")
+    f.sc.ending(sorted(region))
+    return f.sc.data
+
+
+def animate_third(region, pieces, k):
+    """The two known parts go in; what is left is the third one."""
+    f = Fit(region, pieces, sizes=True)
+    a, b, c = map(len, pieces)
+    f.sc.step(f"The figure has {len(region)} cubes. The two parts have {a} + {b} = {a + b}. So the third part has "
+              f"{len(region)} - {a + b} = {c} cubes.", [anim.move(["p2", "size2"], o=0)])
+    sol = dict(tilings(region, pieces)[0])
+    ph = f.phases(0, sol[0])[0] + f.phases(1, sol[1])[0]
+    f.sc.step("Put the two parts into the figure.", *ph)
+    f.sc.step("What is left (yellow) is the third part.", [f.colour(sol[2])])
+    ph, how = f.phases(2, sol[2])
+    f.sc.step(f"This part has exactly that shape{f', {how}' if how else ''}.", [anim.move("p2", o=1)], *ph)
+    f.sc.ending(f"{k} {sorted(region)}")
+    return f.sc.data
+
+
+def animate_spare(region, shown, ai):
+    pieces = [PIECES[n] for n in shown]
+    keep = [i for i in range(4) if i != ai]
+    total, n = sum(map(len, pieces)), len(region)
+    f = Fit(region, pieces, sizes=True)
+    f.sc.step(f"The parts have {' + '.join(str(len(p)) for p in pieces)} = {total} cubes. The figure has {n}. So the part left over has "
+              f"{total} - {n} = {total - n} cubes.")
+    f.fill([(keep[i], c) for i, c in tilings(region, [pieces[i] for i in keep])[0]])
+    f.sc.step("The figure is full. The yellow part is left over.", [anim.move(f"p{ai}", f=YELLOW)])
+    f.sc.ending(f"{shown[ai]} {sorted(region)}")
+    return f.sc.data
+
+
 # ------------------------------------------------------------------ variants
 def _options(rng, names, good_count):
     """good_count figures that can be built, the rest cannot; all different."""
@@ -174,7 +249,9 @@ def can_make(rng, harder):
     text = _text(len(names)) + "Which of these figures <b>can</b> he make?"
     sol = (f"Every figure has {sum(len(p) for p in pieces)} cubes, so count is not enough. Start with a cube that "
            "sticks out: only one part can fill it. Only one figure can be filled completely.")
-    return Question(text=text, figure=parts_pic(names), choices=gaps,
+    scene = animate_build(opts[ai], names)
+    return Question(text=text, animation=scene,
+                    figure=parts_pic(names), choices=gaps,
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: covers(opts[i], pieces))
 
@@ -192,7 +269,9 @@ def cannot_make(rng, harder):
     text = _text(len(names)) + "Which of these figures can he <b>not</b> make?"
     sol = ("Try to fill each figure with the parts, starting at a corner or a cube that sticks out. Four figures "
            f"can be filled; in figure {'ABCDE'[ai]} there is always a gap that no part fits.")
-    return Question(text=text, figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss how the parts fill this figure" for i in range(5) if i != ai}),
+    scene = animate_impossible(opts[ai], names)
+    return Question(text=text, animation=scene,
+                    figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss how the parts fill this figure" for i in range(5) if i != ai}),
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: not covers(opts[i], pieces))
 
@@ -210,7 +289,9 @@ def two_parts(rng, harder):
     text = _text(2) + "Which of these figures <b>can</b> he make?"
     sol = (f"Look for one part inside the figure; what is left must be the other part. That works only "
            f"for figure {'ABCDE'[ai]}.")
-    return Question(text=text, figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss that this figure always leaves a gap that no part fits" for i in range(5) if i != ai}),
+    scene = animate_build(opts[ai], names)
+    return Question(text=text, animation=scene,
+                    figure=parts_pic(names), choices=Choices(list("ABCDE"), {i: "miss that this figure always leaves a gap that no part fits" for i in range(5) if i != ai}),
                     choice_figures=[pic(o) for o in opts], answer=ai, solution=sol,
                     check=lambda i: covers(opts[i], pieces))
 
@@ -246,7 +327,9 @@ def missing_part(rng, harder):
     size = len(PIECES[secret])
     why = lambda n: (f"miss that this part has {len(PIECES[n])} cubes, not {size}" if len(PIECES[n]) != size
                      else "count the cubes but not check the shape that is left")
-    return Question(text=text, figure=fig, choices=Choices(list("ABCDE"), {i: why(n) for i, n in enumerate(opts) if n != secret}),
+    scene = animate_third(region, [PIECES[n] for n in known + [secret]], secret)
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=Choices(list("ABCDE"), {i: why(n) for i, n in enumerate(opts) if n != secret}),
                     choice_figures=[pic(PIECES[n], scale=11) for n in opts], answer=opts.index(secret),
                     solution=sol,
                     check=lambda i: covers(region, [PIECES[k] for k in known] + [PIECES[opts[i]]]))
@@ -295,5 +378,7 @@ def left_over(rng, harder):
         if i == 4:
             return covers(region, [PIECES[n] for n in shown])
         return covers(region, [PIECES[n] for j, n in enumerate(shown) if j != i])
-    return Question(text=text, figure=fig, choices=choices, answer=ai,
+    scene = animate_spare(region, shown, ai)
+    return Question(text=text, animation=scene,
+                    figure=fig, choices=choices, answer=ai,
                     solution=sol, check=check)

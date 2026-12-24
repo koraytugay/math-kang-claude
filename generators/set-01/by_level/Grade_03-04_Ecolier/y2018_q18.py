@@ -16,7 +16,7 @@ dragon can only die on a cut that is not a 3rd cut; the number of cuts is never 
 Only the contest story (variant dragon) keeps the contest case where the heads run out for a moment
 just before a new one grows (after the 12th cut with 9 heads); the other variants avoid it.
 """
-from kangaroo import Question, numeric_choices, value_check, variant
+from kangaroo import Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2018 Q18",
@@ -26,7 +26,7 @@ META = {
     "keywords": ["dragon heads", "growing back", "working backwards"],
     "sticker": ("🐲", "Head chopper"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),
-    "version": 1,
+    "version": 2,
 }
 
 def nth(i):
@@ -93,6 +93,57 @@ def dragon_text(n, k, g, hero):
             f"is beaten.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_heads(h, n, k, g, thing, end, begin=None, eat=False):
+    """h heads at the start, n cuts, g new ones after every k-th cut. New heads are red. The heads that were cut off lie in rows
+    of k: so every full row brought new ones."""
+    r = (n - 1) // k
+    cols, rows = max(k, 5), -(-n // k)
+    top = max(1, -(-h // 10))
+    W, H = 11, 1.25 * top + 1.6 + rows * 0.92
+    sc = anim.Scene(W, H, scale=min(40, 330 / H), margin=8)
+    s = min(40, 330 / H)
+    face, low = ("🍬" if eat else "🐲"), rows * 0.92 + 0.5
+    left_x = (W - k) / 2
+    for i in range(n):
+        sc.actor(f"slot{i}", [anim.rect(-0.45, -0.41, 0.9, 0.82, fill="#eceef1", width=0.5)],
+                 x=left_x + i % k + 0.5, y=low - 0.95 - (i // k) * 0.92)
+    total = h + r * g
+    assert total == n
+    # places at the top: the heads from the start fill the row, new ones come in where there is room
+    place = lambda i: (0.55 + i % 10 * 1.1, H - 0.6 - i // 10 * 1.2)                              # noqa: E731
+    for i in range(total):
+        new = i >= h
+        sc.actor(f"h{i}", [anim.poly(anim.disc(0, 0, 0.46), fill="#f7b3ad" if new else "#dff0d8", width=0.8), anim.text(0, 0, face, 0.62 * s)],
+                 x=place(i if not new else 0)[0], y=place(i if not new else 0)[1], o=0 if new else 1)
+    sc.step(begin or f"These are the {h} {thing} from the start.")
+    free, alive, cut, new = [], list(range(h)), 0, h
+    spot = {i: place(i) for i in range(h)}
+    while cut < n:
+        phases, first = [], cut
+        for _ in range(min(k, n - cut)):
+            i = alive.pop(0)
+            free.append(spot[i])
+            phases.append([anim.move(f"h{i}", x=left_x + cut % k + 0.5, y=low - 0.95 - (cut // k) * 0.92)])
+            cut += 1
+        if cut % k == 0 and new < total:
+            grown = []
+            for _ in range(g):
+                spot[new] = free.pop(0)
+                x, y = spot[new]
+                grown.append(new)
+                alive.append(new)
+                new += 1
+            phases.append([anim.move(f"h{i}", x=spot[i][0], y=spot[i][1]) for i in grown])
+            phases.append([anim.move([f"h{i}" for i in grown], o=1)])
+            more = "a new one comes" if g == 1 else f"{g} new ones come"
+            sc.step(f"{k} {thing} are {'eaten' if eat else 'cut off'}: one full row. At once {more} (red).", *phases, ms=450)
+        else:
+            sc.step(f"The last {cut - first}: now there are none left.", *phases, ms=450)
+    sc.step(end)
+    return sc.data
+
+
 HEROES = ["Mathias", "Leo", "Jonas", "Felix", "Max"]
 
 
@@ -109,7 +160,10 @@ def dragon(rng, harder):
     sol = (f"A new head grows after the {growth_list(n, k)} cut: {r} new heads. "
            f"{n} heads were cut off and {r} of them were new, so {n} − {r} = {ans} were there at the start.")
     choices, a = numeric_choices(ans, backward_mistakes(n, k, 1, "heads"), rng, lo=1)
-    return Question(text=text, after_figure=ask, choices=choices, answer=a, solution=sol,
+    scene = animate_heads(ans, n, k, 1, "heads", f"{n} heads were cut off. {r} of them are red, those were new: {n} - {r} = {ans} heads at "
+                          "the start.", "Watch the dragon's heads. Every head that is cut off goes into the rows below.")
+    return Question(text=text, animation=scene,
+                    after_figure=ask, choices=choices, answer=a, solution=sol,
                     check=value_check(choices, start_for(n, k, 1)))
 
 
@@ -128,7 +182,11 @@ def small_dragon(rng, harder):
     sol = (f"New heads grow after the {growth_list(n, k)} cut: {r} new head{'s' if r > 1 else ''}. "
            f"So {n} − {r} = {ans} heads were there at the start.")
     choices, a = numeric_choices(ans, backward_mistakes(n, k, 1, "heads"), rng, lo=1)
-    return Question(text=text, after_figure=ask, choices=choices, answer=a, solution=sol,
+    scene = animate_heads(ans, n, k, 1, "heads", f"{n} heads were cut off. {r} of them {'is' if r == 1 else 'are'} red, "
+                          f"{'that one was' if r == 1 else 'those were'} new: {n} - {r} = {ans} heads at the start.",
+                          "Watch the dragon's heads. Every head that is cut off goes into the rows below.")
+    return Question(text=text, animation=scene,
+                    after_figure=ask, choices=choices, answer=a, solution=sol,
                     check=value_check(choices, start_for(n, k, 1)))
 
 
@@ -155,7 +213,10 @@ def how_many_cuts(rng, harder):
     choices, a = numeric_choices(n, mistakes, rng, lo=1)
     # independent check: cuts = start heads + heads grown, and the last cut is not one that makes a head grow
     good = next(c for c in range(h, 3 * h) if c % k and c == h + c // k)
-    return Question(text=text, after_figure=ask, choices=choices, answer=a, solution=sol,
+    scene = animate_heads(h, n, k, 1, "heads", f"The {h} green ones were there at the start, and {r} red ones grew back: {h} + {r} = {n} "
+                          "heads are cut off.")
+    return Question(text=text, animation=scene,
+                    after_figure=ask, choices=choices, answer=a, solution=sol,
                     check=value_check(choices, good))
 
 
@@ -174,7 +235,10 @@ def sweets(rng, harder):
     sol = (f"A new sweet comes after the {growth_list(n, k)} sweet: {r} new sweets. "
            f"{n} − {r} = {ans} were in the bag at the start.")
     choices, a = numeric_choices(ans, backward_mistakes(n, k, 1, "sweets"), rng, lo=1)
-    return Question(text=text, after_figure=ask, choices=choices, answer=a, solution=sol,
+    scene = animate_heads(ans, n, k, 1, "sweets", f"{n} sweets were eaten. {r} of them {'is' if r == 1 else 'are'} red, those came later: "
+                          f"{n} - {r} = {ans} sweets at the start.", "Watch the sweets. Every sweet that is eaten goes into the rows below.", eat=True)
+    return Question(text=text, animation=scene,
+                    after_figure=ask, choices=choices, answer=a, solution=sol,
                     check=value_check(choices, start_for(n, k, 1)))
 
 
@@ -191,5 +255,8 @@ def two_heads_grow(rng, harder):
     sol = (f"Heads grow back after the {growth_list(n, k)} cut: {r} times, 2 heads each time, "
            f"so {2 * r} new heads. {n} − {2 * r} = {ans} were there at the start.")
     choices, a = numeric_choices(ans, backward_mistakes(n, k, 2, "heads"), rng, lo=1)
-    return Question(text=text, after_figure=ask, choices=choices, answer=a, solution=sol,
+    scene = animate_heads(ans, n, k, 2, "heads", f"{n} heads were cut off. {2 * r} of them are red, those were new: {n} - {2 * r} = {ans} "
+                          "heads at the start.", "Watch the dragon's heads. Every head that is cut off goes into the rows below.")
+    return Question(text=text, animation=scene,
+                    after_figure=ask, choices=choices, answer=a, solution=sol,
                     check=value_check(choices, start_for(n, k, 2)))
