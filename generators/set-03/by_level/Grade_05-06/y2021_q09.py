@@ -18,7 +18,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, text_choices, value_check
 from kangaroo.figures import row
 
@@ -30,7 +30,7 @@ META = {
     "keywords": ["fallen pieces", "orange and white block", "storey by storey"],
     "sticker": ("🚜", "Block rescuer"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 DX, DY = 0.45, 0.38
@@ -163,6 +163,60 @@ def pair_check(b, choices):
     return lambda i: choices[i] == pair(b.fallen_cubes("O"), b.fallen_cubes("W"))
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+BACK_AGAIN = ("#7db7ee", "#b9d9f7", "#4d8cc9")
+
+
+def _shapes(x, y, z, c, tints):
+    n = LEN[c]
+    P = lambda a, b, d: (a + DX * b, d + DY * b)                                                                       # noqa: E731
+    front, top, side = tints
+    return [anim.poly([P(x + n, y, z), P(x + n, y + 1, z), P(x + n, y + 1, z + 1), P(x + n, y, z + 1)], fill=side, width=1),
+            anim.poly([P(x, y, z + 1), P(x + n, y, z + 1), P(x + n, y + 1, z + 1), P(x, y + 1, z + 1)], fill=top, width=1),
+            anim.poly([P(x, y, z), P(x + n, y, z), P(x + n, y, z + 1), P(x, y, z + 1)], fill=front, width=1)]
+
+
+def animate_back(b, end=None):
+    """Put the missing pieces back (blue), storey by storey from the bottom."""
+    tint = {"O": ("#ee8021", "#f7a85c", "#b3570d"), "W": ("#ffffff", "#f2f2f2", "#cccccc")}
+    W, H = b.w + DX * b.d, len(b.storeys) + DY * b.d
+    sc = anim.Scene(W, H, scale=min(48, 420 / W), margin=52)
+    gone, run = {s: [] for s in range(len(b.storeys))}, []
+
+    def flush():
+        if run:
+            sc.actor(f"r{len(sc.data['actors'])}", [q for s in run for q in s])
+            run.clear()
+    for y in range(b.d - 1, -1, -1):
+        for z, c in enumerate(b.storeys):
+            for x in range(0, b.w, LEN[c]):
+                if b.there(x, y, z):
+                    run.append(_shapes(x, y, z, c, tint[c]))
+                else:
+                    flush()
+                    gone[z].append((y, sc.actor(f"g{x}_{y}_{z}", _shapes(x, y, z, c, BACK_AGAIN), x=-0.9, y=-0.76, o=0)))
+    flush()
+    sc.step("Some pieces fell off at the front. Let's put them back (blue), one storey at a time, from the bottom up.")
+    count = {"O": [], "W": []}
+    for z, c in enumerate(b.storeys):
+        names = [a for _, a in sorted(gone[z], key=lambda g: -g[0])]
+        count[c].append(len(names))
+        what = {"O": "long orange piece", "W": "white cube"}[c] + ("" if len(names) == 1 else "s")
+        storey = "The bottom storey" if z == 0 else "The top storey" if z == len(b.storeys) - 1 else "The next storey"
+        if names:
+            sc.step(f"{storey}: {len(names)} {what} {'was' if len(names) == 1 else 'were'} missing.", *[[anim.move(a, x=0, y=0, o=1)] for a in names], ms=420)
+        else:
+            sc.step(f"{storey}: nothing is missing.")
+    assert all(sum(count[c]) == b.fallen(c) for c in count)
+    add = lambda v: f"{' + '.join(map(str, v))} = {sum(v)}" if len(v) > 1 else str(sum(v))                             # noqa: E731
+    say = " ".join(f"{name}: {add(count[c])}." for c, name in (("O", "Orange pieces"), ("W", "White cubes")) if count[c])
+    if end == "sum":
+        o, w = b.fallen("O"), b.fallen("W")
+        say += f" Altogether {o} + {w} = {o + w}."
+    sc.step(say)
+    return sc.data
+
+
 def one_colour(rng, storeys, w, d, lo, hi, noun, who):
     while True:
         b = break_block(rng, storeys, w, d, lo, hi, d - 1)
@@ -185,7 +239,9 @@ def one_colour(rng, storeys, w, d, lo, hi, noun, who):
             f"\n\nHow many {who} fell off?")
     sol = (f"Count the gaps storey by storey, from the front to the first piece that is still there. From the top "
            f"storey down: {by_storey(b, c)} pieces fell off.")
-    return Question(text=text, figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
+    scene = animate_back(b)
+    return Question(text=text, animation=scene,
+                    figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, b.fallen_cubes(c)))
 
 
@@ -212,7 +268,9 @@ def two_storeys(rng, harder):
             "Then some pieces fell off, and the block looked like image 2.\n\nHow many orange and white pieces fell off?")
     sol = (f"Orange storey: {b.fallen('O')} missing. White storey: {b.fallen('W')} missing. "
            f"So it is {pair(b.fallen('O'), b.fallen('W'))}.")
-    return Question(text=text, figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
+    scene = animate_back(b)
+    return Question(text=text, animation=scene,
+                    figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
                     check=pair_check(b, choices))
 
 
@@ -226,7 +284,9 @@ def contest(rng, harder):
             "are orange.\n\nHow many orange and white pieces fell off the block if the formation in image 2 was formed?")
     sol = (f"Count the gaps storey by storey, from the top down. Orange: {by_storey(b, 'O')}. White: "
            f"{by_storey(b, 'W')}. So {pair(b.fallen('O'), b.fallen('W'))} pieces fell off.")
-    return Question(text=text, figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
+    scene = animate_back(b)
+    return Question(text=text, animation=scene,
+                    figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
                     check=pair_check(b, choices))
 
 
@@ -251,5 +311,7 @@ def put_back(rng, harder):
             "must she put back altogether?")
     sol = (f"Count the gaps storey by storey, from the top down. Orange: {by_storey(b, 'O')}. White: "
            f"{by_storey(b, 'W')}. Altogether {o} + {w} = {n} pieces.")
-    return Question(text=text, figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
+    scene = animate_back(b, "sum")
+    return Question(text=text, animation=scene,
+                    figure=pictures(b, 17), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, b.fallen_cubes("O") + b.fallen_cubes("W")))

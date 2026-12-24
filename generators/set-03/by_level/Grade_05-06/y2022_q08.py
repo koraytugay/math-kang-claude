@@ -15,7 +15,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 
 META = {
@@ -26,7 +26,7 @@ META = {
     "keywords": ["breaking spaghetti", "odd and even", "grows each time"],
     "sticker": ("🍝", "Spaghetti snapper"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 YELLOW = colors.Color(0.97, 0.86, 0.3)
@@ -55,6 +55,59 @@ def reachable(start, top):
 RULE = "Every time she breaks one piece of spaghetti, it becomes three pieces, as shown in the picture."
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_breaks(start, hi, end, goal=None, options=(), possible=True):
+    """Break pieces (above) and colour the numbers of pieces on the strip (below).
+    goal: stop there; options: numbers to look at when all numbers are coloured."""
+    cols = 10
+    rows = -(-hi // cols)
+    W, strip = 20, rows * 1.9
+    sc = anim.Scene(W, strip + 7.4, scale=20, margin=12)
+    cell = lambda k: ((k - 1) % cols * 2, strip - 1.9 * ((k - 1) // cols + 1))                                          # noqa: E731
+    for k in range(1, hi + 1):
+        x, y = cell(k)
+        sc.actor(f"n{k}", [anim.rect(0.1, 0.05, 1.8, 1.8, fill="#ffffff"), anim.text(1, 0.95, k, 15)], x=x, y=y)
+    slots = [(1 + 6.4 * (i % 3), strip + 6.4 - 1.05 * (i // 3)) for i in range(15)]
+    shown = 3 if goal is None else min(3, (goal - start) // 2)
+
+    def noodle(name, slot, long=5, o=1, fill="#ffe08a"):
+        sc.actor(name, [anim.rect(0, 0, long, 0.42, fill=fill)], x=slots[slot][0], y=slots[slot][1], o=o)
+    for i in range(start):
+        noodle(f"p{i}", i)
+    n = start
+    plan = []
+    for b in range(shown):                                              # one old piece goes, three come
+        old = f"p{n - 1}"
+        for j, slot in enumerate((n - 1, n, n + 1)):
+            noodle(f"b{b}{j}", slot, long=2.2, o=0, fill="#ffb35c")
+        plan.append((old, [f"b{b}{j}" for j in range(3)], n))
+        n += 2
+        # from now on the pieces have the names of their places
+        sc_names = {n - 3: f"b{b}0", n - 2: f"b{b}1", n - 1: f"b{b}2"}
+        plan[-1] += (sc_names,)
+    word = "1 long piece" if start == 1 else f"{start} pieces"
+    sc.step(f"She starts with {word}. Colour the {start} on the strip.", [anim.move(f"n{start}", f="#ffe08a")])
+    names = {i: f"p{i}" for i in range(start)}
+    now = start
+    for b, (_, new, at_, places) in enumerate(plan):
+        old = names[now - 1]
+        now += 2
+        say = ("Break a piece: the old one goes away and three new ones come. That is only 2 more: " if b == 0 else "Break a piece again: ")
+        sc.step(say + f"{now - 2} + 2 = {now} pieces.", [anim.move(old, o=0), anim.move(new, o=1)], [anim.move(f"n{now}", f="#ffe08a")])
+        names.update(places)
+    more = list(range(now + 2, (goal or hi) + 1, 2))
+    if more:
+        sc.step("Go on in the same way: 2 more every time." if goal is None else f"Go on in the same way, 2 more every time, up to {goal}.",
+                *[[anim.move(f"n{k}", f="#ffe08a")] for k in more], ms=220)
+    marked = [k for k in options if (k in reachable(start, hi)) == possible]
+    sc.step(end, *([[anim.move([f"n{k}" for k in marked], f="#8fd47f" if possible else "#ff9d8f")]] if marked else []))
+    return sc.data
+
+
+def _kind(start):
+    return ("odd", "even") if start % 2 else ("even", "odd")
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="Breaking one piece gives 2 more pieces, because the old piece is gone.")
 def after_breaks(rng, harder):
@@ -72,7 +125,9 @@ def after_breaks(rng, harder):
     n = 1
     for _ in range(b):
         n = n - 1 + 3
-    return Question(text=text, figure=picture(), choices=choices, answer=ai, solution=sol,
+    scene = animate_breaks(1, right, f"She broke {b} times: 1 + {b} × 2 = {right} pieces.", goal=right)
+    return Question(text=text, animation=scene,
+                    figure=picture(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, n))
 
 
@@ -91,7 +146,9 @@ def how_many_breaks(rng, harder):
     k, p = 0, 1
     while p < n:
         k, p = k + 1, p + 2
-    return Question(text=text, figure=picture(), choices=choices, answer=ai, solution=sol,
+    scene = animate_breaks(1, n, f"From 1 to {n} there are {n - 1} more pieces, 2 for every break: {n - 1} ÷ 2 = {b} times.", goal=n)
+    return Question(text=text, animation=scene,
+                    figure=picture(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, k))
 
 
@@ -129,7 +186,9 @@ def could_get(rng, harder):
             "get?")
     sol = (f"There are 2 more pieces each time: 1, 3, 5, 7, ... These are the odd numbers, and {nums[ai]} is the only odd "
            "number here.")
-    return Question(text=text, figure=picture(), choices=choices, answer=ai, solution=sol, check=check)
+    scene = animate_breaks(1, hi, f"She can get only the yellow numbers, the odd ones. {nums[ai]} (green) is one of them.", options=nums)
+    return Question(text=text, animation=scene,
+                    figure=picture(), choices=choices, answer=ai, solution=sol, check=check)
 
 
 # ---------------------------------------------------------------- aligned variants
@@ -142,7 +201,9 @@ def contest(rng, harder):
             "she <b>not</b> get?")
     sol = (f"One piece goes away and three come, so there are 2 more pieces each time: 1, 3, 5, 7, ... Only odd numbers are "
            f"possible, and {nums[ai]} is even.")
-    return Question(text=text, figure=picture(), choices=choices, answer=ai, solution=sol, check=check)
+    scene = animate_breaks(1, max(nums), f"She can get only the yellow numbers, the odd ones. {nums[ai]} (red) is even: she can never get it.", options=nums, possible=False)
+    return Question(text=text, animation=scene,
+                    figure=picture(), choices=choices, answer=ai, solution=sol, check=check)
 
 
 @variant(difficulty=3, key_idea="Begin with the number of strands at the start, and see which numbers you reach by counting on.")
@@ -156,4 +217,6 @@ def more_strands(rng, harder):
     kind, other = ("even", "odd") if s % 2 == 0 else ("odd", "even")
     sol = (f"There are 2 more pieces each time, and she starts with {s}: {s}, {s + 2}, {s + 4}, ... Only {kind} numbers are "
            f"possible, and {nums[ai]} is {other}.")
-    return Question(text=text, figure=picture(), choices=choices, answer=ai, solution=sol, check=check)
+    scene = animate_breaks(s, max(nums), f"She can get only the yellow numbers, the {_kind(s)[0]} ones. {nums[ai]} (red) is {_kind(s)[1]}: she can never get it.", options=nums, possible=False)
+    return Question(text=text, animation=scene,
+                    figure=picture(), choices=choices, answer=ai, solution=sol, check=check)

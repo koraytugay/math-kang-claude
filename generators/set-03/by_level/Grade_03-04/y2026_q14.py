@@ -17,7 +17,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2026 Q14",
@@ -27,7 +27,7 @@ META = {
     "keywords": ["hidden towers", "view from the front", "taller ones"],
     "sticker": ("🔭", "Tower spotter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 PEOPLE = ["Selina", "Mia", "Lena", "Tom", "Ben", "Omar", "Nora", "Leo"]
@@ -213,6 +213,119 @@ def _count_mistakes(g, d, seen):
             (adjacent_count(g, d), "compare each tower only with the one right in front of it")]
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+SEEN, HIDDEN, PLAIN = "#a8dd9b", "#d5d5d5", "#ffffff"
+
+
+class View:
+    """Left: the towers from above. Right: one line of towers seen from the side, the viewer stands on the left."""
+
+    def __init__(self, g, d):
+        self.g, self.n = g, len(g)
+        n, top = self.n, max(map(max, g))
+        self.u = u = 0.62                                               # height of a cube in the side view
+        H = max(n + 2, top * u + 0.6)
+        self.x0 = n + 4.3
+        scale = min(34, 440 / (self.x0 + n))
+        self.sc = sc = anim.Scene(self.x0 + n, H, scale=scale, margin=10)
+        self.my = 1
+        for r in range(n):
+            for c in range(n):
+                sc.actor(f"m{r}{c}", [anim.rect(0, 0, 1, 1, fill=PLAIN), anim.text(0.5, 0.5, g[r][c], 15)], x=1 + c, y=self.my + n - 1 - r)
+        sc.actor("eye", [anim.text(0, 0, "👀", 20)], x=self.x0 - 0.9, y=0.5, o=0)
+        self.frame = 0
+        self.old = []
+
+    def side(self, d, k):
+        """Line k from direction d: makes the bars. -> (moves that show it, heights, visible flags, new cells)"""
+        g, n, u, sc = self.g, self.n, self.u, self.sc
+        line = lines(n, d)[k]
+        tag, best, shown, vis = f"{d}{k}", 0, [], []
+        for i, (r, c) in enumerate(line):
+            h, see = g[r][c], g[r][c] > best
+            low = [anim.rect(0.1, z * u, 0.8, u, fill=HIDDEN, width=1) for z in range(min(h, best))]
+            up = [anim.rect(0.1, z * u, 0.8, u, fill=SEEN, width=1) for z in range(best, h)] if see else []
+            shown.append(sc.actor(f"{tag}t{i}", low + up, x=self.x0 + i, o=0))
+            if see:
+                best = h
+                vis.append((r, c))
+                if i < n - 1:                                           # how far up the view is blocked behind it
+                    shown.append(sc.actor(f"{tag}l{i}", [anim.poly(anim.bar((0.9, h * u), (n - i, h * u), 0.07), fill="#e05a4a", width=0)],
+                                          x=self.x0 + i, o=0))
+        r, c = line[0]
+        r2, c2 = line[-1]
+        x, y = 1 + min(c, c2), self.my + n - 1 - max(r, r2)
+        w, h = abs(c - c2) + 1, abs(r - r2) + 1
+        t = 0.1
+        sc.actor(f"{tag}f", [anim.poly(anim.bar((-t, 0), (w + t, 0), 2 * t), anim.bar((-t, h), (w + t, h), 2 * t), anim.bar((0, 0), (0, h), 2 * t),
+                                       anim.bar((w, 0), (w, h), 2 * t), fill="#2f6fd0", width=0)], x=x, y=y, o=0)
+        # an arrow on the map, where the viewer stands
+        dx, dy = {"up": (0, 1), "down": (0, -1), "right": (1, 0), "left": (-1, 0)}[d]
+        px, py = 1 + c + 0.5 - dx * 0.95, self.my + n - 1 - r + 0.5 - dy * 0.95
+        sc.actor(f"{tag}a", [anim.poly([(dx * 0.3, dy * 0.3), (-dx * 0.2 - dy * 0.25, -dy * 0.2 - dx * 0.25), (-dx * 0.2 + dy * 0.25, -dy * 0.2 + dx * 0.25)],
+                                       fill="#2f6fd0", width=0)], x=px, y=py, o=0)
+        phases = [[anim.move(self.old, o=0)]] if self.old else []
+        phases.append([anim.move([f"{tag}f", f"{tag}a", "eye"], o=1), anim.move([a for a in shown if a.startswith(f"{tag}t")], o=1)])
+        lines_ = [a for a in shown if a.startswith(f"{tag}l")]
+        if lines_:
+            phases.append([anim.move(lines_, o=1)])
+        cells = [f"m{r}{c}" for r, c in vis]
+        phases.append([anim.move(cells, f=SEEN)])
+        self.old = shown + [f"{tag}f", f"{tag}a"]
+        return phases, heights(g, line), len(vis), best
+
+    def look(self, d, faces=False):
+        """All lines from one direction. -> how many towers (or cube faces) each line shows"""
+        out = []
+        for k in range(self.n):
+            phases, hs, vis, best = self.side(d, k)
+            out.append(best if faces else vis)
+            word = ("Look along one " if k == 0 else "The next ") + _word(d)
+            say = f"{word}, the nearest tower first: {', '.join(map(str, hs))}. "
+            if faces:
+                say += f"You see (green) as many cubes as the tallest one is high: {best}."
+            elif k == 0:
+                say += f"A tower is seen if it is taller than all in front of it. Seen: {vis}."
+            else:
+                say += f"Seen (green): {vis}."
+            self.sc.step(say, *phases)
+        return out
+
+    def rest(self):
+        self.sc.step(self.last, [anim.move(self.old + ["eye"], o=0)])
+
+
+def _add(ns):
+    return f"{' + '.join(map(str, ns))} = {sum(ns)}"
+
+
+def animate_view(g, d, ask):
+    v = View(g, d)
+    v.sc.step("Each number is the height of a tower. Look at the towers from the side, one line at a time.")
+    ns = v.look(d, ask == "faces")
+    total, n = sum(ns), len(g)
+    v.last = {"seen": f"Together: {_add(ns)} towers can be seen.",
+              "hidden": f"Seen: {_add(ns)}. There are {n} × {n} = {n * n} towers, so {n * n} - {total} = {n * n - total} are hidden.",
+              "faces": f"Together: {_add(ns)} square faces can be seen."}[ask]
+    v.rest()
+    return v.sc.data
+
+
+def animate_two(g):
+    v = View(g, "up")
+    n = len(g)
+    v.sc.step("Each number is the height of a tower. First look from the front, one line at a time.")
+    front = v.look("up")
+    v.last = f"From the front {_add(front)} towers can be seen (green). Now look from the back: the same towers, the other way round."
+    v.rest()
+    v.old = []
+    v.look("down")
+    union = len(seen_cells(g, "up")[0] | seen_cells(g, "down")[0])
+    v.last = f"Count every green tower once, also when both can see it: {union} towers. Only {n * n - union} stay{'s' if n * n - union == 1 else ''} white."
+    v.rest()
+    return v.sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Look along one line of towers at a time from your end: a tower is seen only if it is taller than every tower in front of it.")
@@ -225,7 +338,9 @@ def front_count(rng, harder):
     text = _intro(name, "up") + f"\n\nHow many towers can {name} see from the front?"
     sol = _how("up") + " " + _line_story(g, "up") + f". Together: {seen} towers."
     choices, ai = numeric_choices(seen, _count_mistakes(g, "up", seen), rng, lo=1, order="asc")
-    return Question(text=text, figure=towers_pic(g, ["up"]), choices=choices, answer=ai, solution=sol,
+    scene = animate_view(g, "up", "seen")
+    return Question(text=text, animation=scene,
+                    figure=towers_pic(g, ["up"]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(seen_levels(g, "up")[0])))
 
 
@@ -241,7 +356,9 @@ def other_side(rng, harder):
     text = _intro(name, d) + f"\n\nHow many towers can {name} see?"
     sol = _how(d) + " " + _line_story(g, d) + f". Together: {seen} towers."
     choices, ai = numeric_choices(seen, _count_mistakes(g, d, seen), rng, lo=1, order="asc")
-    return Question(text=text, figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
+    scene = animate_view(g, d, "seen")
+    return Question(text=text, animation=scene,
+                    figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(seen_levels(g, d)[0])))
 
 
@@ -264,7 +381,9 @@ def hidden_count(rng, harder):
                 (n * n - n, "think only one tower in each " + _word(d) + " is seen")]
     choices, ai = numeric_choices(hidden, mistakes, rng, lo=1, order="asc")
     all_n = {(r, c) for r in range(n) for c in range(n)}
-    return Question(text=text, figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
+    scene = animate_view(g, d, "hidden")
+    return Question(text=text, animation=scene,
+                    figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(all_n - seen_levels(g, d)[0])))
 
 
@@ -288,7 +407,9 @@ def cube_faces(rng, harder):
                 (sum(sum(row) for row in g), "count all the cubes"),
                 (adjacent_count(g, d), "count the towers you can see by comparing neighbours only")]
     choices, ai = numeric_choices(faces, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
+    scene = animate_view(g, d, "faces")
+    return Question(text=text, animation=scene,
+                    figure=towers_pic(g, [d]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, seen_levels(g, d)[1]))
 
 
@@ -316,5 +437,7 @@ def front_or_back(rng, harder):
                 (n * n, "count all the towers")]
     choices, ai = numeric_choices(len(union), mistakes, rng, lo=1, order="asc")
     all_towers = {(r, c) for r in range(n) for c in range(n)}
-    return Question(text=text, figure=towers_pic(g, ["up", "down"]), choices=choices, answer=ai, solution=sol,
+    scene = animate_two(g)
+    return Question(text=text, animation=scene,
+                    figure=towers_pic(g, ["up", "down"]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, len(seen_levels(g, 'up')[0] | seen_levels(g, 'down')[0])))

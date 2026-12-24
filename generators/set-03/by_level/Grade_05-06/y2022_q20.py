@@ -17,7 +17,7 @@ from itertools import combinations, product
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, text_choices, value_check
 
 META = {
@@ -28,7 +28,7 @@ META = {
     "keywords": ["points on a line", "distances", "left or right"],
     "sticker": ("📍", "Point placer"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 RING = [("A", "B"), ("B", "C"), ("C", "D"), ("D", "A")]
@@ -108,6 +108,125 @@ def show(pos):
     return s
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+class Line:
+    """A line with marks; heights are in pixels."""
+
+    def __init__(self, lo, hi, up=70, down=70):
+        self.s = s = min(40, 400 / (hi - lo))
+        self.lo, self.down = lo, down
+        self.sc = anim.Scene(hi - lo, (up + down) / s, scale=s, margin=26)
+        self.sc.actor("line", [anim.poly(anim.bar((-0.3, 0), (hi - lo + 0.3, 0), 2.5 / s), fill="#444", width=0),
+                               anim.poly(*[anim.bar((k, -4 / s), (k, 4 / s), 1 / s) for k in range(hi - lo + 1)], fill="#999", width=0)], y=down / s)
+
+    def y(self, px):
+        return (self.down + px) / self.s
+
+    def point(self, name, label, v, up=20, fill="#222", o=0):
+        """A dot on the line with its name up (or down) from it."""
+        s = self.s
+        far = abs(up) > 24
+        return self.sc.actor(name, [anim.poly(anim.disc(0, 0, 4.5 / s), fill=fill, width=0)]
+                             + ([anim.poly(anim.bar((0, 0), (0, (up - (9 if up > 0 else -9)) / s), 1 / s), fill="#888", width=0)] if far else [])
+                             + [anim.text(0, up / s, label, 17)], x=v - self.lo, y=self.y(0), o=o)
+
+    def arrow(self, name, a, b, px, label, fill="#4c8fdc"):
+        """A line with two heads from a to b, `px` above (or below) the line, its length written on it."""
+        s = self.s
+        a, b = sorted((a, b))
+        w, t = b - a, min(7 / s, (b - a) / 3)
+        side = 12 if px > 0 else -12
+        return self.sc.actor(name, [anim.poly(anim.bar((0, 0), (w, 0), 2 / s), [(0, 0), (t, -4 / s), (t, 4 / s)], [(w, 0), (w - t, 4 / s), (w - t, -4 / s)],
+                                              fill=fill, width=0), anim.text(w / 2, side / s, label, 15)], x=a - self.lo, y=self.y(px), o=0)
+
+
+def animate_read(names, gaps, i, j):
+    xs = [0, gaps[0], gaps[0] + gaps[1], sum(gaps)]
+    ln = Line(0, xs[3], up=40, down=62)
+    for k, n in enumerate(names):
+        ln.point(f"p{k}", n, xs[k], o=1)
+    for k in range(3):
+        ln.arrow(f"g{k}", xs[k], xs[k + 1], -14, gaps[k], fill="#999")
+    ln.arrow("all", xs[i], xs[j], -48, sum(gaps[i:j]), fill="#3fa85a")
+    ln.sc.step("The numbers are the lengths of the pieces between neighbouring points.", [anim.move(["g0", "g1", "g2"], o=1)])
+    ln.sc.step(f"Go from {names[i]} to {names[j]}: you walk over {j - i} pieces.",
+               *[[anim.move(f"g{k}", f="#3fa85a")] for k in range(i, j)])
+    ln.sc.step(f"Add them: {' + '.join(map(str, gaps[i:j]))} = {sum(gaps[i:j])}.", [anim.move("all", o=1)])
+    return ln.sc.data
+
+
+def animate_third(ab, bc, between):
+    c = ab - bc if between else ab + bc
+    ln = Line(min(0, ab - bc), ab + bc, up=70, down=62)
+    ln.point("A", "A", 0, o=1)
+    ln.point("B", "B", ab)
+    for k, v in enumerate((ab - bc, ab + bc)):
+        ln.point(f"C{k}", "C?", v, up=44, fill="#e08a1e")
+        ln.arrow(f"a{k}", ab, v, -14, bc, fill="#e08a1e")
+    ln.point("C", "C", c, up=44, fill="#3fa85a")
+    ln.arrow("ab", 0, ab, -48, ab)
+    ln.arrow("ac", 0, c, -48, c, fill="#3fa85a")
+    ln.sc.step(f"Draw A, and B {ab} further to the right.", [anim.move(["B", "ab"], o=1)])
+    ln.sc.step(f"C is {bc} from B. That can be on the left or on the right of B.", [anim.move("ab", o=0), anim.move(["C0", "C1", "a0", "a1"], o=1)])
+    keep, drop = (0, 1) if between else (1, 0)
+    ln.sc.step("C lies between A and B, so it is on the left of B." if between else "B lies between A and C, so C is on the right of B.",
+               [anim.move([f"C{drop}", f"a{drop}", f"C{keep}"], o=0), anim.move("C", o=1)])
+    ln.sc.step(f"From A to C: {ab} {'-' if between else '+'} {bc} = {c}.", [anim.move("ac", o=1)])
+    return ln.sc.data
+
+
+def animate_points(pos, dist, ask, hint=""):
+    """Try C and D on both sides until all distances fit."""
+    ab, bc, cd, da = dist
+    cs = [pos["C"]] if hint else [ab + bc, ab - bc]
+    ds = [da, -da]
+    lo, hi = min([0, ab] + cs + ds), max([0, ab] + cs + ds)
+    ln = Line(lo, hi, up=100, down=96)
+    ln.point("A", "A", 0, o=1)
+    ln.point("B", "B", ab)
+    ln.arrow("ab", 0, ab, 40, ab)
+    for i, c in enumerate(cs):
+        ln.point(f"C{i}", "C" if hint else "C?", c, up=44, fill="#e08a1e")
+        ln.arrow(f"bc{i}", ab, c, 72, bc, fill="#e08a1e")
+    for i, d in enumerate(ds):
+        ln.point(f"D{i}", "D?", d, up=-26, fill="#8a5cc9")
+        ln.arrow(f"ad{i}", 0, d, -52, da, fill="#8a5cc9")
+    tries = sorted(((i, j) for i in range(len(cs)) for j in range(2)), key=lambda t: abs(cs[t[0]] - ds[t[1]]) == cd)
+    for i, j in tries:
+        if cs[i] != ds[j]:
+            ln.arrow(f"t{i}{j}", cs[i], ds[j], -72, abs(cs[i] - ds[j]), fill="#3fa85a" if abs(cs[i] - ds[j]) == cd else "#e05a4a")
+    ln.sc.step(f"Draw A, and B {ab} further to the right.", [anim.move(["B", "ab"], o=1)])
+    both = [f"C{i}" for i in range(len(cs))]
+    ln.sc.step(f"C is {bc} from B. {hint}, so there is only one place for C." if hint else f"C is {bc} from B: on the right or on the left of B. We don't know yet!",
+               [anim.move("ab", o=0), anim.move(both + [f"bc{i}" for i in range(len(cs))], o=1)])
+    ln.sc.step(f"D is {da} from A: on the right or on the left of A.", [anim.move([f"bc{i}" for i in range(len(cs))], o=0)],
+               [anim.move(["D0", "D1", "ad0", "ad1"], o=1)])
+    ln.sc.step(f"Now check: C and D must be {cd} apart.", [anim.move(["ad0", "ad1"], o=0)])
+    last = []
+    for i, j in tries:
+        v = abs(cs[i] - ds[j])
+        dim = [a for a in both + ["D0", "D1"] if a not in (f"C{i}", f"D{j}")]
+        ph = [anim.move([f"C{i}", f"D{j}"], o=1), anim.move(dim, o=0.15)] + ([anim.move(last, o=0)] if last else [])
+        say = (f"This C and this D are {v} apart. That fits!" if v == cd else f"This C and this D are {v} apart, not {cd}. Wrong." if v else
+               "Here C and D would be the same point. Wrong.")
+        name = [] if v == 0 else [f"t{i}{j}"]
+        ln.sc.step(say, ph, *([[anim.move(name, o=1)]] if name else []))
+        last = name
+        if v == cd:
+            break
+    names = sorted(pos, key=pos.get)                                    # from left to right, as drawn here
+    a, b = ends(pos)
+    xs = [pos[k] for k in names]
+    gaps = [q - p for p, q in zip(xs, xs[1:])]
+    ln.point("C", "C", pos["C"], up=44, fill="#3fa85a")
+    ln.point("D", "D", pos["D"], up=-26, fill="#3fa85a")
+    ln.arrow("whole", min(xs), max(xs), 76, sum(gaps), fill="#3fa85a")
+    say = f"From left to right: {', '.join(names)}. "
+    say += (f"The ends are {a} and {b}." if ask == "ends" else f"The whole segment is {' + '.join(map(str, gaps))} = {sum(gaps)} long.")
+    ln.sc.step(say, [anim.move(both + ["D0", "D1"] + last, o=0), anim.move(["C", "D", "whole"], o=1)])
+    return ln.sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="To get the distance between two points, add up all the pieces between them.")
 def read_line(rng, harder):
@@ -131,7 +250,9 @@ def read_line(rng, harder):
             f"is {a}{b}, the distance between {a} and {b}?")
     pieces = gaps[i:j]
     sol = f"From {a} to {b} you go over {len(pieces)} pieces: {' + '.join(map(str, pieces))} = {right}."
-    return Question(text=text, figure=f, choices=choices, answer=ai, solution=sol,
+    scene = animate_read(names, gaps, i, j)
+    return Question(text=text, animation=scene,
+                    figure=f, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, abs(xs[names.index(a)] - xs[names.index(b)])))
 
 
@@ -155,11 +276,13 @@ def third_point(rng, harder):
     sol = (f"C is on the way from A to B, {bc} before B: {ab} − {bc} = {right}." if between else
            f"From A go {ab} to B, and then {bc} more to C: {ab} + {bc} = {right}.")
     c = [x for x in (ab - bc, ab + bc) if (0 < x < ab) == between and x > 0][0]
-    return Question(text=text, figure=line("AB", [0, ab], {0: ab}, scale=130 / ab), choices=choices, answer=ai,
+    scene = animate_third(ab, bc, between)
+    return Question(text=text, animation=scene,
+                    figure=line("AB", [0, ab], {0: ab}, scale=130 / ab), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, c))
 
 
-def ends_question(rng, pos, dist, text, sol):
+def ends_question(rng, pos, dist, text, sol, hint=""):
     right = ends(pos)
     names = order(pos)
     longest = tuple(sorted(max(zip(dist, RING))[1]))
@@ -183,7 +306,8 @@ def ends_question(rng, pos, dist, text, sol):
         a, b = choices[i].split(", ")
         return all(abs(w[a] - w[b]) == max(abs(w[x] - w[y]) for x, y in combinations("ABCD", 2)) for w in ways)
     assert span == abs(pos[right[0]] - pos[right[1]])
-    return Question(text=text, choices=choices, answer=ai, solution=sol, check=check)
+    return Question(text=text, animation=animate_points(pos, dist, "ends", hint), choices=choices, answer=ai, solution=sol,
+                    check=check)
 
 
 def explain(pos, dist):
@@ -206,7 +330,7 @@ def with_hint(rng, harder):
     side = "right" if pos["D"] > 0 else "left"
     sol = (f"Draw A, and B {dist[0]} to the right. {where}, so C is {abs(c)} to the {'right' if c > 0 else 'left'} of A. D is "
            f"{dist[3]} from A: only to the {side} is it also {dist[2]} from C. The line is {show(pos)}.")
-    return ends_question(rng, pos, dist, text, sol)
+    return ends_question(rng, pos, dist, text, sol, where)
 
 
 # ---------------------------------------------------------------- aligned variants
@@ -238,5 +362,7 @@ def whole_length(rng, harder):
             "segment.\n\nHow long is the whole line segment?")
     sol = explain(pos, dist) + f" Its length is {' + '.join(map(str, gaps))} = {right}."
     way = solve(dist)[0]
-    return Question(text=text, choices=choices, answer=ai, solution=sol,
+    scene = animate_points(pos, dist, "length")
+    return Question(text=text, animation=scene,
+                    choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, max(way.values()) - min(way.values())))

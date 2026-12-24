@@ -20,7 +20,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, value_check
 
 META = {
@@ -30,7 +30,7 @@ META = {
     "keywords": ["round tours", "map with roads", "around the outside"],
     "sticker": ("🚌", "Tour guide"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 
@@ -170,6 +170,120 @@ def enough(mist, right):
     return len({v for v, _ in usable(mist, right)}) >= 4
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+BLUE, RED, GREEN, ROAD = "#4c8fdc", "#e05a4a", "#3fa85a", "#b5b5b5"
+
+
+class Drive:
+    """The map with roads that change colour and a bus that drives along them."""
+
+    def __init__(self, m, tris, tours, lengths=(), bend=0.09, names=True):
+        self.m, self.names, self.bend = m, names, bend
+        roads = [r for r in m.ROADS if any(set(r) <= set(m.tri(t)) for t in tris)]
+        pts = {p: m.pos[p] for r in roads for p in r}
+        x0, y0 = min(p[0] for p in pts.values()), min(p[1] for p in pts.values())
+        w, h = max(p[0] for p in pts.values()) - x0, max(p[1] for p in pts.values()) - y0
+        self.scale = s = min(330 / max(w, h), 60)
+        self.sc = sc = anim.Scene(w, h, scale=s, margin=46)
+        self.P = P = {k: (x - x0, y - y0) for k, (x, y) in pts.items()}
+        self.way = {}
+        for i, (a, b) in enumerate(roads):
+            (ax, ay), (bx, by) = P[a], P[b]
+            b_ = bend * (1 if i % 2 else -1)
+            mx, my = (ax + bx) / 2 - b_ * (by - ay), (ay + by) / 2 + b_ * (bx - ax)
+            line = [((1 - t) ** 2 * ax + 2 * t * (1 - t) * mx + t * t * bx, (1 - t) ** 2 * ay + 2 * t * (1 - t) * my + t * t * by)
+                    for t in (k / 12 for k in range(13))]
+            self.way[a, b], self.way[b, a] = line, line[::-1]
+            sc.actor(self.road(a, b), [anim.poly(*[anim.bar(p, q, 5.5 / s) for p, q in zip(line, line[1:])], fill=ROAD, width=0)])
+        for r in lengths:
+            x, y = self.way[r][6]
+            sc.actor("len" + self.road(*r), [anim.poly([(-12 / s, -9 / s), (12 / s, -9 / s), (12 / s, 9 / s), (-12 / s, 9 / s)], width=0.8),
+                                            anim.text(0, 0, m.L[r], 14)], x=x, y=y)
+        for t in tours:
+            x, y = (sum(P[p][k] for p in m.tri(t)) / 3 for k in (0, 1))
+            sc.actor("sum" + t, [anim.text(0, 0, m.tour(t), 18)], x=x, y=y)
+        if names:
+            for k, (x, y) in P.items():
+                ways = sorted(math.atan2(P[q][1] - y, P[q][0] - x) for r in roads if k in r for q in r if q != k)
+                wide, start = max(((b - a) % math.tau or math.tau, a) for a, b in zip(ways, ways[1:] + ways[:1]))
+                off = (16 if len(k) == 1 else 24) / s
+                sc.actor("at" + k, [anim.poly(anim.disc(0, 0, 4.5 / s), fill="#222", width=0),
+                                    anim.text(math.cos(start + wide / 2) * off, math.sin(start + wide / 2) * off, k, 15)], x=x, y=y)
+            sc.actor("bus", [anim.text(0, 0, "🚌", 24)], x=P["A"][0], y=P["A"][1])
+
+    @staticmethod
+    def road(a, b):
+        return "r" + "".join(sorted((a, b)))
+
+    def go(self, stops, colour=None):
+        """Phases: the bus drives along the stops, the roads behind it get the colour."""
+        out = []
+        for a, b in zip(stops, stops[1:]):
+            if self.names:
+                line = self.way[a, b]
+                out.append([anim.move("bus", x=line[6][0], y=line[6][1])])
+                last = [anim.move("bus", x=line[12][0], y=line[12][1])]
+            else:
+                last = []
+            out.append(last + ([anim.move(self.road(a, b), f=colour)] if colour else []))
+        return out
+
+    def paint(self, roads, colour):
+        return [anim.move([self.road(*r) for r in roads], f=colour)]
+
+    def jump(self, k):
+        return [[anim.move("bus", x=self.P[k][0], y=self.P[k][1])]] if self.names else []
+
+
+INNER = [("Zoo", "Port"), ("Zoo", "Park"), ("Port", "Park")]
+
+
+def animate_station(m, t, x):
+    d = Drive(m, ("A",), ("A",), [INNER[0]])
+    d.sc.step(f"The bus drives the whole tour: {t} km.", *d.go(["A", "Zoo", "Port", "A"], BLUE), ms=600)
+    d.sc.step(f"The road from the Zoo to the Port is {x} km. The way through the station does not use it.", d.paint([INNER[0]], RED))
+    d.sc.step(f"Take it away: {t} - {x} = {t - x} km.", [anim.move([d.road(*INNER[0]), "len" + d.road(*INNER[0])], o=0.15)] +
+              d.paint([("A", "Zoo"), ("A", "Port")], GREEN), *d.jump("Zoo"), *d.go(["Zoo", "A", "Port"]), ms=600)
+    return d.sc.data
+
+
+def animate_two_tours(m, a, b, x):
+    d = Drive(m, ("A", "mid"), ("A", "mid"), [INNER[0]])
+    d.sc.step(f"The first tour, from the station: {a} km.", *d.go(["A", "Zoo", "Port", "A"], BLUE), ms=600)
+    d.sc.step(f"The second tour, from the Park: {b} km.", *d.jump("Park"), *d.go(["Park", "Zoo", "Port", "Park"], BLUE), ms=600)
+    d.sc.step(f"Together {a} + {b} = {a + b} km. The road in the middle ({x} km) was in both tours, so it was counted 2 times.",
+              d.paint([INNER[0]], RED))
+    d.sc.step(f"The tour around the outside does not use it: take it away 2 times. {a + b} - {x} - {x} = {a + b - 2 * x} km.",
+              [anim.move([d.road(*INNER[0]), "len" + d.road(*INNER[0])], o=0.15)] +
+              d.paint([("A", "Zoo"), ("Zoo", "Park"), ("Port", "Park"), ("A", "Port")], GREEN), *d.jump("A"),
+              *d.go(["A", "Zoo", "Park", "Port", "A"]), ms=600)
+    return d.sc.data
+
+
+def animate_big(m, known=False, shapes=False):
+    """The three tours one after the other, then the roads in the middle go away."""
+    d = Drive(m, ("A", "B", "C", "mid"), ("A", "B", "C") if known else ("A", "B", "C", "mid"), INNER if known else (),
+              bend=0 if shapes else 0.09, names=not shapes)
+    a, b, c, k = (m.tour(t) for t in ("A", "B", "C", "mid"))
+    unit = "cm" if shapes else "km"
+    loops = (["A", "Zoo", "Port", "A"], ["B", "Park", "Zoo", "B"], ["C", "Port", "Park", "C"])
+    for i, (stops, v) in enumerate(zip(loops, (a, b, c))):
+        say = (f"Go around {'one outer triangle' if i == 0 else 'the next outer triangle'}: {v} cm." if shapes else
+               f"{'Drive the tour of the first station' if i == 0 else 'The tour of the next station'}: {v} km.")
+        d.sc.step(say, *(d.jump(stops[0]) if i else []), *d.go(stops, BLUE), ms=500)
+    lines = "sides" if shapes else "roads"
+    d.sc.step(f"Together: {a} + {b} + {c} = {a + b + c} {unit}. That is all the outside {lines}, and also the {lines} in the middle (red).", d.paint(INNER, RED))
+    if known:
+        x, y, z = (m.L[r] for r in INNER)
+        d.sc.step(f"The {lines} in the middle are {x} + {y} + {z} = {k} km.")
+    away = [d.road(*r) for r in INNER] + (["len" + d.road(*r) for r in INNER] if known else [])
+    d.sc.step((f"The {lines} in the middle are the middle {'triangle' if shapes else 'tour'}: {k} {unit}. " if not known else "")
+              + f"The outside does not use them: {a + b + c} - {k} = {a + b + c - k} {unit}.",
+              [anim.move(away, o=0.15)] + d.paint(m.ROADS[:6], GREEN), *d.jump("A"),
+              *(d.go(["A", "Zoo", "B", "Park", "C", "Port", "A"]) if d.names else []), ms=500)
+    return d.sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="A tour goes over all its roads: take away the road you do not use.")
 def through_station(rng, harder):
@@ -188,7 +302,9 @@ def through_station(rng, harder):
             f"the Port is {x} km long.\n\nHow long is the way from the Zoo to the Port through A?")
     sol = (f"The tour is made of three roads. Without the road from the Zoo to the Port there are {t} − {x} = {right} km "
            "left: the two roads through A.")
-    return Question(text=text, figure=m.draw(("A",), ("A",), (("Zoo", "Port"),)), choices=choices, answer=ai,
+    scene = animate_station(m, t, x)
+    return Question(text=text, animation=scene,
+                    figure=m.draw(("A",), ("A",), (("Zoo", "Port"),)), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, m.L["A", "Zoo"] + m.L["A", "Port"]))
 
 
@@ -212,7 +328,9 @@ def two_tours(rng, harder):
     sol = (f"Both tours use the road from the Zoo to the Port, but the outside tour does not. "
            f"{a} − {x} = {a - x} km through A and {b} − {x} = {b - x} km through the Park: {a - x} + {b - x} = {right} km.")
     true = sum(m.L[r] for r in (("A", "Zoo"), ("Zoo", "Park"), ("Port", "Park"), ("A", "Port")))
-    return Question(text=text, figure=m.draw(("A", "mid"), ("A", "mid"), (("Zoo", "Port"),)), choices=choices,
+    scene = animate_two_tours(m, a, b, x)
+    return Question(text=text, animation=scene,
+                    figure=m.draw(("A", "mid"), ("A", "mid"), (("Zoo", "Port"),)), choices=choices,
                     answer=ai, solution=sol, check=value_check(choices, true))
 
 
@@ -249,7 +367,9 @@ def middle_known(rng, harder):
             + "\n\nHow long is the tour from A to B to C and back to A around the outside of the map?")
     sol = (f"Take the middle road off each tour: {a} − {x} = {a - x} km through A, {b} − {y} = {b - y} km through B, "
            f"{c} − {z} = {c - z} km through C. Together {a - x} + {b - y} + {c - z} = {right} km.")
-    return Question(text=text, figure=m.draw(tours="ABC", lengths=Map.ROADS[6:]), choices=choices, answer=ai,
+    scene = animate_big(m, known=True)
+    return Question(text=text, animation=scene,
+                    figure=m.draw(tours="ABC", lengths=Map.ROADS[6:]), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, m.shortest()))
 
 
@@ -270,7 +390,9 @@ def contest(rng, harder):
     sol = (f"The tours of A, B and C together are {a} + {b} + {c} = {a + b + c} km. They use all the outside roads, and "
            f"also each of the three roads between the Zoo, the Park and the Port once: that is {k} km. "
            f"{a + b + c} − {k} = {right} km.")
-    return Question(text=text, figure=m.draw(tours=("A", "B", "C", "mid")), choices=choices, answer=ai, solution=sol,
+    scene = animate_big(m)
+    return Question(text=text, animation=scene,
+                    figure=m.draw(tours=("A", "B", "C", "mid")), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, m.shortest()))
 
 
@@ -289,5 +411,7 @@ def triangles(rng, harder):
             "perimeter of the whole figure?")
     sol = (f"The three outer triangles together have {a} + {b} + {c} = {a + b + c} cm. The sides they share with the middle "
            f"triangle are inside the figure, and together they are {k} cm. {a + b + c} − {k} = {right} cm.")
-    return Question(text=text, figure=m.draw(tours=("A", "B", "C", "mid"), bend=0, names=False), choices=choices,
+    scene = animate_big(m, shapes=True)
+    return Question(text=text, animation=scene,
+                    figure=m.draw(tours=("A", "B", "C", "mid"), bend=0, names=False), choices=choices,
                     answer=ai, solution=sol, check=value_check(choices, m.outside()))

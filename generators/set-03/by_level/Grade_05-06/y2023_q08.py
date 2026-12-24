@@ -19,7 +19,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, value_check
 
 META = {
@@ -30,7 +30,7 @@ META = {
     "keywords": ["spiral stairs", "hidden steps", "round tower"],
     "sticker": ("🌀", "Stair spotter"),   # earned when this skill is solid (website)
     "rungs": ("easier", "aligned", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 NAMES = ["Mia", "Leo", "Nina", "Sam", "Emma", "Ravi", "Zoe", "Ben"]
@@ -148,6 +148,63 @@ def two_trips(rng, harder):
     return Tower(p, rng.randint(1, 3), 2, rng.randint(1, 3))
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_stairs(t, ask):
+    """Make the tower see-through and climb: the steps at the back are red."""
+    R, e, h = 50, 13, 9.5
+    H = t.rows * h
+    sc = anim.Scene(2 * R, H + 2 * e, scale=min(2.6, 420 / (H + 2 * e)), margin=30)
+
+    def pt(deg, level):
+        a = math.radians(deg)
+        return R + R * math.sin(a), e + level * h - e * math.cos(a)
+
+    def arc(a, b, level, m=8):
+        return [pt(a + (b - a) * i / m, level) for i in range(m + 1)]
+    front, back = [r for r in range(t.rows) if t.front(r)], [r for r in range(t.rows) if not t.front(r)]
+
+    def step(r, fill):
+        a = t.angle(r)
+        return [anim.poly(arc(a, a + t.w, r) + arc(a + t.w, a, r + 1), fill=fill, width=1)]
+    sc.actor("ghost", [anim.poly(arc(-90, 270, 0, 48), arc(-90, 270, t.rows, 48), fill="none", width=1)], o=0)
+    for r in back:
+        sc.actor(f"s{r}", step(r, "#ff9d8f"), o=0)
+    sc.actor("body", [anim.poly(arc(-90, 90, 0, 24) + arc(90, -90, t.rows, 24), fill="#e4e4e4", width=1),
+                      anim.poly(arc(-90, 270, t.rows, 48), fill="#fff", width=1)])
+    for r in front:
+        sc.actor(f"s{r}", step(r, "#3a3a3a"))
+    segs, prev = [], None                                               # runs of steps: front, back, front, ...
+    for r in range(t.rows):
+        if t.front(r) != prev:
+            segs.append([])
+            prev = t.front(r)
+        segs[-1].append(r)
+    for seg in segs:
+        for k, r in enumerate(seg, 1):
+            x, y = pt(t.angle(r) + t.w / 2, r + 0.5)
+            sc.actor(f"n{r}", [anim.text(0, 0, k, 12)], x=x, y=y, o=0)
+    whole = next(seg for seg in segs if t.front(seg[0]) and len(seg) == t.p)
+    sc.step("The stairs go round and round. We cannot see the steps behind the tower.")
+    sc.step(f"Look at one whole crossing of the front, from edge to edge (yellow): it has {t.p} steps.",
+            [anim.move([f"s{r}" for r in whole], f="#ffd84d"), anim.move([f"n{r}" for r in whole], o=1)])
+    sc.step("The back is as wide as the front. Make the tower see-through and follow the stairs round the back (red)!",
+            [anim.move("body", o=0.15), anim.move("ghost", o=1), anim.move([f"n{r}" for r in whole], o=0)])
+    trips = [seg for seg in segs if not t.front(seg[0])]
+    for k, seg in enumerate(trips):
+        assert len(seg) == t.p
+        name = "The trip" if len(trips) == 1 else ["The first trip", "The next trip"][min(k, 1)]
+        sc.step(f"{name} round the back: {t.p} hidden steps.", *[[anim.move([f"s{r}", f"n{r}"], o=1)] for r in seg], ms=260)
+    hid, seen = t.p * len(trips), len(front)
+    many = f"{len(trips)} × {t.p} = {hid}" if len(trips) > 1 else str(hid)
+    if ask == "hidden":
+        sc.step(f"So {many} steps are hidden.")
+    elif ask == "other":
+        sc.step(f"From the opposite side you see exactly these red steps: {many}.", [anim.move([f"s{r}" for r in front], o=0.15)])
+    else:
+        sc.step(f"Behind the tower: {many} steps. In front there are {seen}. {seen} + {hid} = {seen + hid} steps altogether.")
+    return sc.data
+
+
 # ---------------------------------------------------------------- variants
 @variant(difficulty=1,
          key_idea="The back of a round tower holds as many steps as the whole front from one edge to the other.")
@@ -158,7 +215,9 @@ def one_trip(rng, harder):
     choices, ai = hidden_choices(t, rng)
     text = (intro(rng.choice(NAMES)) + f" {said(t.p + t.top)}\n\nHow many steps are <b>not</b> visible?")
     sol = why(t) + f": {t.p} hidden steps."
-    return Question(text=text, figure=t.draw(), choices=choices, answer=ai, solution=sol,
+    scene = animate_stairs(t, "hidden")
+    return Question(text=text, animation=scene,
+                    figure=t.draw(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, t.rows - len(t.black())))
 
 
@@ -170,7 +229,9 @@ def hidden_steps(rng, harder):
     choices, ai = hidden_choices(t, rng)
     text = intro(rng.choice(NAMES)) + f" {said(len(t.black()))}\n\nHow many steps are <b>not</b> visible?"
     sol = why(t) + f": {t.trips} × {t.p} = {t.trips * t.p} hidden steps."
-    return Question(text=text, figure=t.draw(), choices=choices, answer=ai, solution=sol,
+    scene = animate_stairs(t, "hidden")
+    return Question(text=text, animation=scene,
+                    figure=t.draw(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, t.rows - len(t.black())))
 
 
@@ -185,7 +246,9 @@ def all_steps(rng, harder):
     seen, hid = len(t.black()), t.trips * t.p
     sol = why(t) + (f", so {hid} steps are hidden. {seen} steps can be seen: "
                     f"{seen} + {hid} = {seen + hid} steps.")
-    return Question(text=text, figure=t.draw(), choices=choices, answer=ai, solution=sol,
+    scene = animate_stairs(t, "all")
+    return Question(text=text, animation=scene,
+                    figure=t.draw(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, t.rows))
 
 
@@ -201,5 +264,7 @@ def other_side(rng, harder):
     sol = (f"From the opposite side, {friend} sees exactly the steps that are hidden here. " + why(t)
            + f": {t.trips} × {t.p} = {t.trips * t.p} steps.")
     behind = sum(1 for r in range(t.rows) if not t.front(r))
-    return Question(text=text, figure=t.draw(), choices=choices, answer=ai, solution=sol,
+    scene = animate_stairs(t, "other")
+    return Question(text=text, animation=scene,
+                    figure=t.draw(), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, behind))

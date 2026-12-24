@@ -18,7 +18,7 @@ Our figures are drawn on a light grid so the pieces can be measured by counting 
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2026 Q7",
@@ -28,7 +28,7 @@ META = {
     "keywords": ["cutting a paper stack", "squares and rectangles", "hidden parts"],
     "sticker": ("🥞", "Stack slicer"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "harder", "harder", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 PEOPLE = [("Ann", "she"), ("Mia", "she"), ("Lena", "she"), ("Tom", "he"), ("Ben", "he"), ("Omar", "he")]
@@ -249,6 +249,93 @@ def _pic(S, sheets, colours, xs, ys):
     return stack_pic(S, sheets, colours, xs, ys)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+PAPER = {"white": "#ffffff", "light grey": "#e2e2e2", "grey": "#bdbdbd", "dark grey": "#9a9a9a", "black": "#6f6f6f"}
+
+
+def animate_stack(S, sheets, colours, xs, ys, ask, only=None):
+    """Spread the sheets, cut each one, colour the squares green. ask: squares | pieces | rest; only: index of one sheet."""
+    n, gap = len(sheets), 2.6
+    rows = (n + 1) // 2
+    W, H = 2 * S + gap, rows * S + (rows - 1) * gap + 0.6
+    scale = min(24, 440 / W, 420 / H)
+    sc = anim.Scene(W, H, scale=scale, margin=18)
+    sx, sy = (W - S) / 2, (H - S) / 2                                   # where the stack lies
+    thin = 0.6 / scale
+    place = [((i % 2) * (S + gap), (rows - 1 - i // 2) * (S + gap)) for i in range(n)]
+    plan = []
+    for i, ((x, y, s), c) in enumerate(zip(sheets, colours)):
+        cuts_x = [x] + [v for v in xs if x < v < x + s] + [x + s]
+        cuts_y = [y] + [v for v in ys if y < v < y + s] + [y + s]
+        parts = []
+        for a, (x1, x2) in enumerate(zip(cuts_x, cuts_x[1:])):
+            for b, (y1, y2) in enumerate(zip(cuts_y, cuts_y[1:])):
+                w, h = x2 - x1, y2 - y1
+                grid = [anim.bar((k, 0), (k, h), thin) for k in range(1, w)] + [anim.bar((0, k), (w, k), thin) for k in range(1, h)]
+                name = sc.actor(f"p{i}{a}{b}", [anim.rect(0, 0, w, h, fill=PAPER[c], width=0)] + (
+                    [anim.poly(*grid, fill="#8a8a8a", width=0)] if grid else []), x=sx + x1, y=sy + y1)
+                parts.append((name, a - (len(cuts_x) - 2) / 2, b - (len(cuts_y) - 2) / 2, w, h, x1 + w / 2, y1 + h / 2))
+        t = 0.12                                                        # the edge of the whole sheet
+        sc.actor(f"e{i}", [anim.poly(anim.bar((-t / 2, 0), (s + t / 2, 0), t), anim.bar((-t / 2, s), (s + t / 2, s), t), anim.bar((0, 0), (0, s), t),
+                                     anim.bar((s, 0), (s, s), t), fill="#222", width=0)], x=sx + x, y=sy + y)
+        plan.append(parts)
+    dash = lambda a, b: [anim.bar((a[0] + (b[0] - a[0]) * k / 15, a[1] + (b[1] - a[1]) * k / 15),                      # noqa: E731
+                                  (a[0] + (b[0] - a[0]) * (k + 0.6) / 15, a[1] + (b[1] - a[1]) * (k + 0.6) / 15), 0.16) for k in range(15)]
+    sc.actor("cut", [anim.poly(*[p for v in xs for p in dash((v, -0.6), (v, S + 0.6))], *[p for v in ys for p in dash((-0.6, v), (S + 0.6, v))],
+                               fill="#d6402f", width=0)], x=sx, y=sy)
+    for i, ((x, y, s), parts) in enumerate(zip(sheets, plan)):          # the cuts on each sheet, the labels of its pieces
+        mine = [p for v in xs if x < v < x + s for p in dash((v - x, 0), (v - x, s))] + [
+            p for v in ys if y < v < y + s for p in dash((0, v - y), (s, v - y))]
+        if mine:
+            sc.actor(f"c{i}", [anim.poly(*mine, fill="#d6402f", width=0)], x=sx + x, y=sy + y, o=0)
+        for name, _, _, w, h, cx, cy in parts:
+            edge = [((-w / 2, -h / 2), (w / 2, -h / 2)), ((w / 2, -h / 2), (w / 2, h / 2)), ((w / 2, h / 2), (-w / 2, h / 2)),
+                    ((-w / 2, h / 2), (-w / 2, -h / 2))]
+            sc.actor("t" + name, [anim.poly(*[anim.bar(p, q, 0.08) for p, q in edge], fill="#444", width=0),
+                                  anim.poly([(-1.05, -0.55), (1.05, -0.55), (1.05, 0.55), (-1.05, 0.55)], fill="#fff", width=0.6),
+                                  anim.text(0, 0, f"{w}×{h}", 11)], x=sx + cx, y=sy + cy, o=0)
+    has_cut = [i for i in range(n) if any(m["id"] == f"c{i}" for m in sc.data["actors"])]
+    sc.step("The whole stack is cut along the red lines. So every sheet is cut, also the parts you cannot see.")
+    phases = []
+    for i in range(n):
+        x, y, s = sheets[i]
+        # centre the sheet in its place
+        dx, dy = place[i][0] + (S - s) / 2 - (sx + x), place[i][1] + (S - s) / 2 - (sy + y)
+        names = [p[0] for p in plan[i]]
+        phases.append((i, [anim.move(names + [f"e{i}"] + ["t" + q for q in names] + ([f"c{i}"] if i in has_cut else []), by=(dx, dy))]))
+    sc.step("Take the sheets apart and look at each one on its own.", [anim.move("cut", o=0)] + ([anim.move([f"c{i}" for i in has_cut], o=1)] if has_cut else []),
+            [m for _, ph in phases for m in ph], ms=1300)
+    todo = [only] if only is not None else range(n)
+    if only is not None and n > 1:
+        others = [a for i in range(n) if i != only for a in [p[0] for p in plan[i]] + [f"e{i}"] + ([f"c{i}"] if i in has_cut else [])]
+        sc.step(f"Only the {colours[only]} sheet counts here.", [anim.move(others, o=0.12)])
+    ps, sqs = [], []
+    for i in todo:
+        squares = [p[0] for p in plan[i] if p[3] == p[4]]
+        ps.append(len(plan[i]))
+        sqs.append(len(squares))
+        say = f"The {colours[i]} sheet: "
+        if len(plan[i]) == 1:
+            say += "no line cuts it. 1 piece" + (", and it is a square." if ask != "pieces" else ".")
+        else:
+            say += f"{len(plan[i])} pieces"
+            say += "." if ask == "pieces" else (f", {sqs[-1]} of them {'is a square' if sqs[-1] == 1 else 'are squares'} (green)." if squares else
+                                                ", none of them is a square.")
+        apart = [anim.move([p[0], "t" + p[0]], by=(p[1] * 0.7, p[2] * 0.7)) for p in plan[i]]
+        ph = [[anim.move([f"e{i}"] + ([f"c{i}"] if i in has_cut else []), o=0)] + apart, [anim.move(["t" + p[0] for p in plan[i]], o=1)]]
+        if squares and ask != "pieces":
+            ph.append([anim.move(squares, f="#8fd47f")])
+        sc.step(say, *ph)
+    add = lambda v: f"{' + '.join(map(str, v))} = {sum(v)}" if len(v) > 1 else str(v[0])                               # noqa: E731
+    if ask == "pieces":
+        sc.step(f"Together: {add(ps)} pieces.")
+    elif ask == "rest":
+        sc.step(f"Pieces: {add(ps)}. Squares: {add(sqs)}. So {sum(ps)} - {sum(sqs)} = {sum(ps) - sum(sqs)} pieces are not squares.")
+    else:
+        sc.step(f"Squares (green): {add(sqs)}.")
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 def _squares_question(rng, harder, n_v, n_h):
     name, colours, S, sheets, xs, ys, intro = _setup(rng, harder, n_v, n_h)
@@ -262,7 +349,9 @@ def _squares_question(rng, harder, n_v, n_h):
                 (len(sheets), "count the squares before cutting"),
                 (pieces - squares, "count the pieces that are not squares")]
     choices, ai = numeric_choices(squares, mistakes, rng, lo=1, order="asc")
-    return Question(text=text, figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
+    scene = animate_stack(S, sheets, colours, xs, ys, "squares")
+    return Question(text=text, animation=scene,
+                    figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys)[1]))
 
 
@@ -287,7 +376,9 @@ def all_pieces(rng, harder):
                 (4 * len(sheets), "think every square is cut into 4 pieces"),
                 (squares, "count only the square pieces"), pieces + 1, pieces - 1]
     choices, ai = numeric_choices(pieces, mistakes, rng, lo=1, unit=PIECES, order="asc")
-    return Question(text=text, figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
+    scene = animate_stack(S, sheets, colours, xs, ys, "pieces")
+    return Question(text=text, animation=scene,
+                    figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys)[0]))
 
 
@@ -308,7 +399,9 @@ def not_squares(rng, harder):
                 (seen - seen_sq, "count only the pieces you can see in the picture")]
     brute_p, brute_s = brute(sheets, xs, ys)
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
-    return Question(text=text, figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
+    scene = animate_stack(S, sheets, colours, xs, ys, "rest")
+    return Question(text=text, animation=scene,
+                    figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, brute_p - brute_s))
 
 
@@ -348,7 +441,9 @@ def one_colour(rng, harder):
                 (pieces, f"count every {c} piece, also the rectangles"),
                 (count(sheets, xs, ys)[1], "count the squares of every colour")]
     choices, ai = numeric_choices(squares, mistakes, rng, lo=0, order="asc")
-    return Question(text=text, figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
+    scene = animate_stack(S, sheets, colours, xs, ys, "squares", i)
+    return Question(text=text, animation=scene,
+                    figure=_pic(S, sheets, colours, xs, ys), choices=choices, answer=ai,
                     solution=sol, check=value_check(choices, brute(sheets, xs, ys, which=i)[1]))
 
 
