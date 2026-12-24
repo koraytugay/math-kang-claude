@@ -60,10 +60,11 @@ def balance(left, right, tilt: int = 0, scale: float = 13, legend=None,
     legend: list of (kind, name) shown under the scale, e.g. [("dot", "orange")].
     left_extra/right_extra: a short label (like "?") drawn on top of a pile.
     """
-    W = 2 * PAN_W + 3.0
+    half = PAN_W + 0.2                      # half the beam: the plates hang at its ends
+    W = 2 * half + PAN_W + 0.2              # ... and stick out half a plate on both sides
     pile = max(_pile_height(left), _pile_height(right), 1.0)
     leg_h = 1.6 if legend else 0
-    H = leg_h + 3.4 + pile + 0.8
+    H = leg_h + 3.4 + pile + 0.8 + (1.0 if left_extra or right_extra else 0)
     f = Fig(W, H, scale=scale, margin=4)
     base = leg_h
     cx = W / 2
@@ -72,7 +73,6 @@ def balance(left, right, tilt: int = 0, scale: float = 13, legend=None,
     f.poly([(cx - 0.7, base + 0.3), (cx + 0.7, base + 0.3), (cx, base + 2.4)], fill=MID, width=0.8)
     # beam
     ang = math.radians(-8 * tilt)
-    half = W / 2 - 1.3
     by = base + 2.4
     lx, ly = cx - half * math.cos(ang), by - half * math.sin(ang)
     rx, ry = cx + half * math.cos(ang), by + half * math.sin(ang)
@@ -91,7 +91,7 @@ def balance(left, right, tilt: int = 0, scale: float = 13, legend=None,
                 x += ITEM_SIZE[k] + 0.08
             y += max(ITEM_SIZE[k] for k in r)
         if extra:
-            f.text(px, y + 0.55, extra, size=15)
+            f.text(px, y + 0.5 * 15 / scale + 0.1, extra, size=15)
     if legend:
         n = len(legend)
         slot = W / n

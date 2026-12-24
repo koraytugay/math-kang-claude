@@ -15,7 +15,7 @@ in the four corners of the map (which they cannot know), or combine the numbers 
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant, warmup
 from kangaroo.figures import row
 
 META = {
@@ -24,7 +24,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["houses and streets", "north south east west", "two ways to split"],
     "sticker": ("🏘️", "Street planner"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 STREET = colors.Color(0.55, 0.55, 0.55)
@@ -117,6 +117,62 @@ def village_pic(names=("A", "B"), third=None, houses=None, max_px=150, show_comp
     return row([d, compass()], gap=8) if show_compass else d
 
 
+# ------------------------------------------------------------------ the animation (practice website)
+GREY, BLUE, ORANGE, GREEN_, RED = "#d5d5d5", "#6fa8ea", "#f2a65a", "#7cc47c", "#ee6a6a"
+
+
+class Story:
+    """The village with houses that fit the numbers; the houses change colour, group by group."""
+
+    def __init__(self, v, title="We cannot see the houses, but they could stand like this. Only the numbers matter."):
+        x0, x1 = -2.8, (4.4 if v.xc else 2.8)
+        self.sc = sc = anim.Scene(x1 - x0, 5, scale=330 / (x1 - x0), margin=8)
+        T = lambda x, y: (x - x0, 1.4 * y + 2.5)       # taller than the map, so the houses have room  # noqa: E731
+        streets = [(T(x0, 0), T(x1, 0)), (T(0, -1.75), T(0, 1.75))] + ([(T(v.xc, -1.75), T(v.xc, 1.75))] if v.xc else [])
+        names = [anim.text(*T(x0 + 0.5, 0.2), "Street A", 13), anim.text(*T(0.42, 1.64), "Street B", 13)] + \
+                ([anim.text(*T(v.xc + 0.42, 1.64), "Street C", 13)] if v.xc else [])
+        sc.actor("map", [anim.rect(0, 0, x1 - x0, 5, fill="#fff", width=1.4),
+                         anim.poly(*[anim.bar(a, b, 0.12) for a, b in streets], fill="#8c8c8c", width=0)] + names)
+        self.groups = {}
+        for x, y in v.houses:
+            key = ("north" if y > 0 else "south", "west" if x < 0 else "mid" if v.xc and x < v.xc else "east")
+            self.groups.setdefault(key, []).append(T(x, y))
+        for k, pts in self.groups.items():
+            s = 0.115
+            sc.actor("-".join(k), [anim.poly(*[[(x - s, y - s), (x + s, y - s), (x + s, y + s * 0.8), (x, y + 2 * s),
+                                                (x - s, y + s * 0.8)] for x, y in pts], fill=GREY, width=1.1)])
+        sc.step(title)
+
+    def say(self, text, **paint):
+        """paint: north=BLUE, southwest=RED, ...; all houses that are not named are grey."""
+        def colour(key):
+            return next((c for name, c in paint.items() if name in (key[0], key[1], key[0] + key[1], "all")), GREY)
+        self.sc.step(text, [anim.move("-".join(k), f=colour(k)) for k in self.groups])
+
+    def both(self, a, b, na, nb):
+        self.say(f"{a.capitalize()} of street {STREET_OF[a]}: {na} (blue). {b.capitalize()} of it: {nb} (orange). That is every "
+                 f"house in the village: {na} + {nb} = {na + nb}.", **{a: BLUE, b: ORANGE})
+
+
+def animate_class(cells, a_name, b_name, p2, q2):
+    """Children as dots: two colours for the first question, then two colours for the second one."""
+    wide = max(3, -(-max(cells) // 3))
+    sc = anim.Scene(2 * wide + 1, 7, scale=min(34, 330 / (2 * wide + 1)), margin=8)
+    dots = []
+    for g, n in enumerate(cells):                       # 0, 1: first group (top); 0, 2: second question "yes" (left)
+        x0, y0 = (0 if g % 2 == 0 else wide + 1), (6 if g < 2 else 2)
+        dots.append(sc.actor(f"g{g}", [anim.poly(*[anim.disc(x0 + i // 3 + 0.5, y0 - i % 3 + 0.5, 0.36, 16) for i in range(n)],
+                                                 fill=GREY, width=1.1)]))
+    a, b, c = cells[0] + cells[1], cells[2] + cells[3], cells[0] + cells[2]
+    sc.step("Every dot is a child. We do not know who is who, but it could be like this.")
+    sc.step(f"{a} {a_name} (blue) and {b} {b_name} (orange): {a} + {b} = {a + b} children in the class.",
+            [anim.move(dots[:2], f=BLUE), anim.move(dots[2:], f=ORANGE)])
+    sc.step(f"Now the other question, for the same {a + b} children: {c} {p2} (green).",
+            [anim.move([dots[0], dots[2]], f=GREEN_), anim.move([dots[1], dots[3]], f=GREY)])
+    sc.step(f"All the others (red) {q2}: {a + b} − {c} = {a + b - c}.", [anim.move([dots[1], dots[3]], f=RED)])
+    return sc.data
+
+
 # ------------------------------------------------------------------ helpers
 def _quadrants(rng, harder, lo=1):
     hi = 9 if harder else 5
@@ -165,8 +221,13 @@ def cross_streets(rng, harder):
                 (counts[a] + counts[pair] - counts[b], "add and subtract the wrong numbers"),
                 (total + counts[pair], "add up all three numbers")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
+    st = Story(v)
+    st.both(a, b, counts[a], counts[b])
+    st.say(f"Now street {STREET_OF[ask]}. It cuts the same {total} houses in another way: {counts[pair]} are {pair} (green).",
+           **{pair: GREEN_})
+    st.say(f"All the other houses are {ask} (red): {total} − {counts[pair]} = {ans}.", **{pair: GREEN_, ask: RED})
     return Question(text=text, figure=village_pic(), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, v.count(ask)))
+                    check=value_check(choices, v.count(ask)), animation=st.sc.data)
 
 
 @variant(difficulty=1,
@@ -190,8 +251,13 @@ def whole_village(rng, harder):
                 (c[both[1]] + c[extra], f"add the {both[1]} and the {extra} houses"),
                 (ans - c[extra], f"take away the {extra} houses")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc", unit=HOUSES)
+    st = Story(v)
+    st.both(*both, c[both[0]], c[both[1]])
+    st.say(f"{extra.capitalize()} of street {STREET_OF[extra]} there {'is' if c[extra] == 1 else 'are'} {c[extra]} (green). But we "
+           "counted these houses already!", **{extra: GREEN_})
+    st.say(f"So do not add them again. The village has {ans} houses.", all=BLUE)
     return Question(text=text, figure=village_pic(), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, len(v.houses)))
+                    check=value_check(choices, len(v.houses)), animation=st.sc.data)
 
 
 @variant(difficulty=2,
@@ -224,7 +290,10 @@ def class_groups(rng, harder):
                 (a + b + c, "add up all the numbers"), (a + b, "count the whole class")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
     value = sum(1 for _, h in kids if not h)
-    return Question(text=text, choices=choices, answer=ai, solution=sol, check=value_check(choices, value))
+    who = {"came": ("girls", "boys"), "wear": ("children with a pet", "without a pet"),
+           "can": ("children with a sister", "without a sister")}[p2.split()[0]]
+    return Question(text=text, choices=choices, answer=ai, solution=sol, check=value_check(choices, value),
+                    animation=animate_class(cells, *who, p2, q2))
 
 
 @variant(difficulty=2,
@@ -248,8 +317,12 @@ def same_both_sides(rng, harder):
     mistakes = [(n + s, "forget to share the houses between the two sides"), (n, "use the north number"),
                 (s, "use the south number"), (abs(n - s), "take the south houses away from the north houses")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc", unit=HOUSES)
+    st = Story(v)
+    st.both("north", "south", n, s)
+    st.say(f"Street B cuts the same {n + s} houses into two equal groups: west (green) and east (red).", west=GREEN_, east=RED)
+    st.say(f"So each side has half of them: {n + s} ÷ 2 = {ans}.", **{ew: GREEN_ if ew == "west" else RED})
     return Question(text=text, figure=village_pic(), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, v.count(ew)))
+                    check=value_check(choices, v.count(ew)), animation=st.sc.data)
 
 
 @variant(difficulty=3,
@@ -276,8 +349,14 @@ def one_corner(rng, harder):
                 (s - (e - k), "find the south-east corner"), (s, "use the south number"),
                 (abs(w - k), "take the north-east houses away from the west houses")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
+    st = Story(v)
+    st.both("north", "south", n, s)
+    st.say(f"{e} of the {total} houses are east of street B. The others are west (green): {total} − {e} = {w}.", west=GREEN_)
+    st.say(f"North of street A there are {n} houses, and {k} of them are east. So {n} − {k} = {nw_} are north and west (blue).",
+           northwest=BLUE, southwest=GREEN_)
+    st.say(f"Take these away from the {w} west houses. South and west (red) there are {w} − {nw_} = {ans}.", southwest=RED)
     return Question(text=text, figure=village_pic(), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, v.corner("south", "west")))
+                    check=value_check(choices, v.corner("south", "west")), animation=st.sc.data)
 
 
 @variant(difficulty=3,
@@ -306,8 +385,12 @@ def three_streets(rng, harder):
                 (abs(n - s), "take the south houses away from the north houses"),
                 (abs(w + e - n), "use only the north houses"), (w + e, "add the west and east houses")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc", unit=HOUSES)
+    st = Story(v)
+    st.both("north", "south", n, s)
+    st.say(f"Take away the houses west of street B (grey): {total} − {w} = {total - w}.", mid=GREEN_, east=GREEN_)
+    st.say(f"Take away the houses east of street C too: {total - w} − {e} = {ans} are left between the two streets.", mid=RED)
     return Question(text=text, figure=village_pic(names=("A", "B"), third="C", max_px=170), choices=choices,
-                    answer=ai, solution=sol, check=value_check(choices, v.count("between")))
+                    answer=ai, solution=sol, check=value_check(choices, v.count("between")), animation=st.sc.data)
 
 
 # ------------------------------------------------------------------ teaching page

@@ -12,7 +12,7 @@ found from the squares it lies along (side = the sides next to it added up), one
 from the small ones outwards; only then multiply width by height. Children guess sizes from the
 picture, forget the row of small squares when adding a side, or give a perimeter.
 """
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2018 Q17",
@@ -22,7 +22,7 @@ META = {
     "keywords": ["rectangle of squares", "square sides", "area"],
     "sticker": ("🔲", "Square stacker"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),
-    "version": 1,
+    "version": 2,
 }
 
 
@@ -83,6 +83,46 @@ def draw(sq, w, h, label=None):
     return f.drawing()
 
 
+def animate(sq, w, h, end, u=1, unit="", between=None):
+    """The squares come one by one, each as long as the squares it lies along. end: the last caption."""
+    sc = anim.Scene(w, h, scale=300 / max(w, h), margin=12)
+    n = sum(s == 1 for _, _, s in sq)
+    colour = ["#ffe27a", "#a9d2f5", "#b9e3b0", "#f7c6a3", "#d9c4ef"]
+    grown = []
+    for i, (x, y, s) in enumerate(sq):
+        if i < n:
+            sc.actor(f"q{i}", [anim.rect(0, 0, 1, 1, fill=colour[0])] + [anim.text(0.5, 0.5, u, min(16, 180 / max(w, h)))], x=x, y=y)
+            continue
+        old = sq[:i]
+        x0, x1 = min(a for a, _, _ in old), max(a + t for a, _, t in old)
+        y0, y1 = min(b for _, b, _ in old), max(b + t for _, b, t in old)
+        ox, oy, flat, key = ((x, y, False, "sx") if x >= x1 else (x + s, y, False, "sx") if x + s <= x0 else
+                             (x, y, True, "sy") if y >= y1 else (x, y + s, True, "sy"))
+        near = sorted((a, t) if flat else (b, t) for a, b, t in old        # the squares along the shared side
+                      if (oy in (b, b + t) if flat else ox in (a, a + t)))
+        near = [(p, t) for p, t in near if (x <= p < x + s if flat else y <= p < y + s)]
+        assert sum(t for _, t in near) == s
+        sc.actor(f"q{i}", [anim.rect(x - ox, y - oy, s, s, fill=colour[(i - n + 1) % 5]),
+                           anim.text(x - ox + s / 2, y - oy + s / 2, s * u, 20)], x=ox, y=oy, **{key: 0})
+        grown.append((i, key, s, near, ox, oy, flat))
+    thick, gap = max(w, h) / 50, max(w, h) / 150
+    for i, _, _, near, ox, oy, flat in grown:
+        sc.actor(f"red{i}", [anim.poly(*[anim.bar((p + gap, oy), (p + t - gap, oy), thick) if flat else
+                                         anim.bar((ox, p + gap), (ox, p + t - gap), thick) for p, t in near],
+                                       fill="#d62828", width=0)], o=0)
+    sc.step("Start with the smallest squares, and count in small sides: each of them has a side of 1." if between else
+            f"Start with the smallest squares. Each has a side of {u}{unit}.")
+    was = []
+    for i, key, s, near, *_ in grown:
+        sc.step(f"The next square is as long as the red sides together: {' + '.join(str(t * u) for _, t in near)} = {s * u}{unit}.",
+                [anim.move(f"red{i}", o=1)] + ([anim.move(was, o=0)] if was else []), [anim.move(f"q{i}", **{key: 1})])
+        was = [f"red{i}"]
+    if between:
+        sc.step(between, [anim.move(was, o=0)])
+    sc.step(end, [anim.move(was, o=0)])
+    return sc.data
+
+
 def sides(sq):
     return sorted({s for _, _, s in sq})
 
@@ -116,6 +156,7 @@ def area_from_ones(rng, harder):
            f"The rectangle is {w} by {h}, so its area is {w} × {h} = {w * h}.")
     choices, a = numeric_choices(w * h, area_mistakes(sq, w, h, n), rng, lo=1)
     return Question(text=text, figure=draw(sq, w, h, "1"), after_figure=ask, choices=choices,
+                    animation=animate(sq, w, h, f"The whole rectangle is {w} wide and {h} high. Its area is {w} × {h} = {w * h}."),
                     answer=a, solution=sol, check=value_check(choices, A))
 
 
@@ -132,6 +173,7 @@ def fewer_squares(rng, harder):
            f"The rectangle is {w} by {h}: {w} × {h} = {w * h}.")
     choices, a = numeric_choices(w * h, area_mistakes(sq, w, h, n), rng, lo=1)
     return Question(text=text, figure=draw(sq, w, h, "1"), after_figure=ask, choices=choices,
+                    animation=animate(sq, w, h, f"The whole rectangle is {w} wide and {h} high. Its area is {w} × {h} = {w * h}."),
                     answer=a, solution=sol, check=value_check(choices, A))
 
 
@@ -158,6 +200,8 @@ def perimeter(rng, harder):
                 ((2 * (w + h) - 2) * u, "forget the small squares when you add up a side")]
     choices, a = numeric_choices(ans, mistakes, rng, unit="cm", lo=1)
     return Question(text=text, figure=draw(sq, w, h, f"{u}"), after_figure=ask, choices=choices,
+                    animation=animate(sq, w, h, f"The rectangle is {w * u} cm wide and {h * u} cm high. Once around it: {w * u} + "
+                                      f"{h * u} + {w * u} + {h * u} = {ans} cm.", u, " cm"),
                     answer=a, solution=sol, check=value_check(choices, P * u))
 
 
@@ -179,6 +223,8 @@ def bigger_small_squares(rng, harder):
                                                  (w * h * u, "multiply by the small side only once")]
     choices, a = numeric_choices(ans, mistakes, rng, unit="cm²", lo=1)
     return Question(text=text, figure=draw(sq, w, h, f"{u}"), after_figure=ask, choices=choices,
+                    animation=animate(sq, w, h, f"The rectangle is {w * u} cm wide and {h * u} cm high. Its area is {w * u} × "
+                                      f"{h * u} = {ans} cm².", u, " cm"),
                     answer=a, solution=sol, check=value_check(choices, A * u * u))
 
 
@@ -205,4 +251,8 @@ def from_the_biggest(rng, harder):
     # independent check: try every small side until the biggest square comes out at B
     k = next(k for k in range(1, B + 1) if max(s for _, _, s in sq) * k == B)
     return Question(text=text, figure=draw(sq, w, h), after_figure=ask, choices=choices,
+                    animation=animate(sq, w, h, f"The rectangle is {w} × {u} = {w * u} cm wide and {h} × {u} = {h * u} cm high. Its "
+                                      f"area is {w * u} × {h * u} = {ans} cm².",
+                                      between=f"The biggest square is as long as {m} small sides, and that is {B} cm. So one small "
+                                              f"side is {B} ÷ {m} = {u} cm."),
                     answer=a, solution=sol, check=value_check(choices, A * k * k))

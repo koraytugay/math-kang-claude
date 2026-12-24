@@ -19,7 +19,7 @@ all pieces different even when flipping is allowed; an "impossible" key has none
 """
 from itertools import combinations
 
-from kangaroo import Question, numeric_choices, variant
+from kangaroo import Question, anim, numeric_choices, variant
 from kangaroo.choices import Choices, number_in, text_choices
 from kangaroo.polyomino import DARK, draw_shape, neighbours, normalize, orientations, random_shape, same_shape
 
@@ -31,7 +31,7 @@ META = {
     "keywords": ["cutting keys", "different pieces", "splitting shapes"],
     "sticker": ("🔑", "Key cutter"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 3,
+    "version": 4,
 }
 
 NUM = {2: "two", 3: "three", 4: "four"}
@@ -183,6 +183,127 @@ def question_line(parts, k):
 NOTE = "A figure turned round or flipped over is not a different figure."
 
 
+# ------------------------------------------------------------------ the animation (practice website)
+COLOURS = ["#f2a65a", "#6fa8ea", "#7cc47c", "#d49be0"]
+
+
+def _size(piece):
+    return max(x for x, _ in piece) - min(x for x, _ in piece) + 1, max(y for _, y in piece) - min(y for _, y in piece) + 1
+
+
+def _mid(piece):
+    return (min(x for x, _ in piece) + max(x for x, _ in piece) + 1) / 2, (min(y for _, y in piece) + max(y for _, y in piece) + 1) / 2
+
+
+def _onto(a, b):
+    """How to turn (degrees) and flip piece a so that it lies exactly on piece b, or None. No flip if possible."""
+    (ax, ay), (bx, by) = _mid(a), _mid(b)
+    goal = {(x + 0.5 - bx, y + 0.5 - by) for x, y in b}
+    for flip in (1, -1):
+        for deg, (c, s) in ((0, (1, 0)), (90, (0, 1)), (-90, (0, -1)), (180, (-1, 0))):     # clockwise, as on the screen
+            if {(c * p * flip + s * q, -s * p * flip + c * q) for p, q in ((x + 0.5 - ax, y + 0.5 - ay) for x, y in a)} == goal:
+                return deg, flip
+    return None
+
+
+def match(cut):
+    """Two pieces of the cut that are the same figure: (i, j, turn, flip), or None. Not flipped if possible."""
+    pairs = [(i, j, *w) for i, j in combinations(range(len(cut)), 2) for w in [_onto(cut[i], cut[j])] if w]
+    return min(pairs, key=lambda p: (p[3] < 0, abs(p[2])), default=None)
+
+
+class Cutter:
+    """A key on the left; each cut lays its pieces out on the right."""
+
+    def __init__(self, shows):
+        """shows: [(cells, cut), ...]"""
+        kw, kh = max(_size(c)[0] for c, _ in shows), max(_size(c)[1] for c, _ in shows)
+        self.gap = 0.8
+        self.x0 = kw + 1.6
+        room = max(sum(_size(p)[0] + self.gap for p in cut) for _, cut in shows)
+        W = self.x0 + room
+        self.H = max(kh, 5)
+        self.sc = anim.Scene(W, self.H, scale=min(30, 350 / W, 300 / self.H), margin=8)
+        self.keys, self.shows = {}, shows
+        for cells, _ in shows:
+            if cells not in self.keys:
+                self.keys[cells] = self.sc.actor(f"key{len(self.keys)}", [self.squares(cells, 0, 0, "#777")], o=0 if self.keys else 1)
+        for n, (cells, cut) in enumerate(shows):
+            m = match(cut)
+            for i, p in sorted(enumerate(cut), key=lambda ip: bool(m) and ip[0] == m[0]):     # the one that moves is on top
+                x, y = _mid(p)
+                self.sc.actor(f"c{n}-{i}", [self.squares(p, x, y, COLOURS[i])], x=x, y=y, o=0)
+        self.old = []
+
+    @staticmethod
+    def squares(cells, cx, cy, fill):
+        return anim.poly(*[[(x - cx, y - cy), (x + 1 - cx, y - cy), (x + 1 - cx, y + 1 - cy), (x - cx, y + 1 - cy)]
+                           for x, y in sorted(cells)], fill=fill, width=1.2)
+
+    def show(self, n, say):
+        """Cut number n: colour the pieces, take them apart, and lay two matching ones on each other."""
+        cells, cut = self.shows[n]
+        first = [anim.move(k, o=0.25 if c == cells else 0) for c, k in self.keys.items()]
+        if self.old:
+            first.append(anim.move(self.old, o=0))
+        mine = [f"c{n}-{i}" for i in range(len(cut))]
+        x, spots, out = self.x0, [], []
+        for i, p in enumerate(cut):
+            spots.append((x + _size(p)[0] / 2, self.H / 2))
+            out.append(anim.move(mine[i], x=spots[i][0], y=spots[i][1]))
+            x += _size(p)[0] + self.gap
+        phases = [first + [anim.move(mine, o=1)], out]
+        m = match(cut)
+        if m:
+            i, j, deg, flip = m
+            phases.append([anim.move(mine[i], x=spots[j][0] + 0.2, y=spots[j][1] + 0.2, r=deg, sx=flip, o=0.85)])
+        self.sc.step(say, *phases, ms=1200)
+        self.old = mine
+
+
+SAME = "Two pieces are the same figure: one fits exactly on the other."
+
+
+def animate_impossible(imp, poss, parts):
+    """First a key that works, then every cut (at most 5) of the key that does not."""
+    cut = next(iter(poss.good))
+    some = imp.cuts[:5]
+    c = Cutter([(poss.cells, cut)] + [(imp.cells, x) for x in some])
+    c.sc.step(f"Here is a key that can be cut into {NUM[parts]} different figures. Cut it and compare the pieces.")
+    c.show(0, f"{'Both' if parts == 2 else f'All {NUM[parts]}'} figures are different, even when you turn or flip them. This key works.")
+    for n, _ in enumerate(some, 1):
+        c.show(n, (f"Another key. " if n == 1 else f"Cut number {n}. ") + SAME)
+    left = len(imp.cuts) - len(some)
+    c.sc.step(f"There is no other way to cut this key. So it can never give {NUM[parts]} different figures." if not left else
+              f"The other {left} way{'s' if left > 1 else ''} to cut this key also give{'' if left > 1 else 's'} two matching pieces. So it never works.")
+    c.sc.ending(sorted(imp.cells))
+    return c.sc.data
+
+
+def animate_figure(key, parts):
+    bad = next(x for x in key.cuts if not all_different(x))
+    c = Cutter([(key.cells, bad), (key.cells, key.good[0])])
+    c.sc.step(f"Cut the key into {NUM[parts]} figures. They must all be different.")
+    c.show(0, SAME + " So this cut is not the right one.")
+    c.show(1, f"Try another cut: now all {NUM[parts]} figures are different. These are the pieces.")
+    c.sc.ending(sorted(canon(p) for p in key.good[0]))
+    return c.sc.data
+
+
+def animate_count(key, parts):
+    c = Cutter([(key.cells, x) for x in key.cuts])
+    c.sc.step("Try every way to cut the key, and count only the cuts where all the figures are different.")
+    good = 0
+    for n, x in enumerate(key.cuts):
+        if all_different(x):
+            good += 1
+            c.show(n, f"All {NUM[parts]} are different: this cut counts. That is number {good}.")
+        else:
+            c.show(n, SAME + " This cut does not count.")
+    c.sc.step(f"These are all the ways to cut it. In {good} of them the figures are all different.")
+    return c.sc.data
+
+
 # ------------------------------------------------------------------ variants
 def impossible_question(rng, n, k, parts, diff):
     imp, poss = sample(rng, n, k, [(lambda s: s.impossible, 1), (lambda s: s.possible, 4)])
@@ -208,7 +329,7 @@ def impossible_question(rng, n, k, parts, diff):
         return not different_cut_exists(cells_of[i], k, parts)
     text = f"{NOTE}\n\nWhich key would it be <b>impossible</b> to cut into {question_line(parts, k)}?"
     return Question(text=text, choices=choices, choice_figures=[pic(c) for c in cells_of], answer=ai,
-                    solution=sol, difficulty=diff, check=check)
+                    solution=sol, difficulty=diff, check=check, animation=animate_impossible(imp_s, poss[0], parts))
 
 
 @variant(difficulty=1, rungs=("aligned", "harder"),
@@ -263,7 +384,7 @@ def which_figure(rng, harder):
     text = (f"The key is cut into {question_line(parts, k)}. {NOTE}\n\nWhich of these figures is one of "
             f"the {NUM[parts]} pieces?")
     return Question(text=text, figure=pic(key.cells, 130), choices=choices, choice_figures=[pic(s, 40) for s in shapes],
-                    answer=ai, solution=sol, difficulty=2, check=check)
+                    answer=ai, solution=sol, difficulty=2, check=check, animation=animate_figure(key, parts))
 
 
 @variant(difficulty=3, rungs=("harder", "harder"),
@@ -288,4 +409,4 @@ def how_many_cuts(rng, harder):
             f"Cuts in the same places count as one way. {NOTE}"
             f"\n\nIn how many ways are the {NUM[parts]} figures all different?")
     return Question(text=text, figure=pic(key.cells, 130), choices=choices, answer=ai, solution=sol,
-                    difficulty=3, check=check)
+                    difficulty=3, check=check, animation=animate_count(key, parts))

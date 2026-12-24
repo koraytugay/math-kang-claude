@@ -17,7 +17,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 
 META = {
@@ -28,7 +28,7 @@ META = {
     "keywords": ["bouncing ball", "holes in the corners", "diagonal path"],
     "sticker": ("🎱", "Bounce master"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 BLUE = colors.Color(0.27, 0.45, 0.77)
@@ -168,6 +168,46 @@ def way(W, H, hits):
     return ", then ".join(where(W, H, p) for p in hits)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate(W, H, pts, drawn, last, count=False, first="First the way that the arrows show.", names=None):
+    """The ball rolls along pts; its first `drawn` lines are the arrows of the picture. last: the last caption."""
+    sc = anim.Scene(W, H, scale=min(40, 300 / max(W, H)), margin=36)
+    sc.actor("table", [anim.poly(*[[(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)] for x in range(W) for y in range(H)],
+                                 width=0.5), anim.rect(0, 0, W, H, fill="none", width=2.4)])
+    for i, (a, b) in enumerate(zip(pts, pts[1:])):
+        sc.actor(f"way{i}", [anim.poly(anim.bar((0, 0), (b[0] - a[0], b[1] - a[1]), 0.09),
+                                       fill="#4573c4" if i < drawn else "#e07b1a", width=0)], x=a[0], y=a[1], sx=0, sy=0)
+    holes = []
+    for x in (0, W):
+        for y in (0, H):
+            holes.append(anim.poly(anim.disc(x, y, 0.3), fill="#4573c4", width=1))
+            if not names:
+                holes.append(anim.text(x + (-0.6 if x == 0 else 0.6), y + (-0.5 if y == 0 else 0.5), corner(W, H, x, y), 18))
+    out = lambda x, y, d: (x + (-d if x == 0 else d if x == W else 0), y + (-d if y == 0 else d if y == H else 0))  # noqa: E731
+    for p, s in (names or {}).items():
+        holes += [anim.poly(anim.disc(*p, 0.12), fill="#222", width=0), anim.text(*out(*p, 0.55), s, 18)]
+    sc.actor("holes", holes)
+    if count:
+        for i, p in enumerate(pts[1:-1], 1):
+            sc.actor(f"hit{i}", [anim.poly(anim.disc(*out(*p, 0.55), 0.3), fill="#ffe27a", width=1),
+                                 anim.text(*out(*p, 0.55), i, 15)], o=0)
+    sc.actor("ball", [anim.poly(anim.disc(0, 0, 0.26), fill="#1aa64d", width=1.2)], x=pts[0][0], y=pts[0][1])
+
+    def go(i):
+        ph = [[anim.move("ball", x=pts[i + 1][0], y=pts[i + 1][1]), anim.move(f"way{i}", sx=1, sy=1)]]
+        return ph + ([[anim.move(f"hit{i + 1}", o=1)]] if count and i + 2 < len(pts) else [])
+    sc.step(first, *[p for i in range(drawn) for p in go(i)], ms=800)
+    for i in range(drawn, len(pts) - 1):
+        edge = where(W, H, pts[i])
+        end = i == len(pts) - 2
+        say = last if end else (f"It bounces off {edge} and turns: now along the other diagonal." if i == drawn else
+                                f"Bounce off {edge}, turn, and roll on.")
+        if count and not end:
+            say = f"It turns and rolls on. Hit number {i + 1}: {where(W, H, pts[i + 1])}."
+        sc.step(say, *go(i), ms=1100)
+    return sc.data
+
+
 def hole_question(rng, sizes, more, drawn, text, loops=0.0, last=NONE, backwards=False):
     W, H, start, hits, hole = loop_path(rng, sizes, drawn) if rng.random() < loops else \
         new_path(rng, sizes, more, drawn)
@@ -190,8 +230,18 @@ def hole_question(rng, sizes, more, drawn, text, loops=0.0, last=NONE, backwards
         else:
             sol = f"After the arrows the ball hits {way(W, H, rest)}, and then it rolls into hole {hole}."
     figure = table(W, H, pts[::-1] if backwards else pts, start[:2])
+    if hole is None:
+        way_, end = pts[:1] + hits + pts[:1], ("Now it is back on its own way. It goes round and round for ever and never "
+                                               "reaches a corner.")
+    else:
+        way_ = pts[:1] + hits + [{"A": (0, 0), "B": (W, 0), "C": (W, H), "D": (0, H)}[hole]]
+        end = (f"The way back ends in a corner: the ball came out of hole {hole}." if backwards else
+               f"Now it reaches a corner: it falls into hole {hole}.")
+    anim_ = animate(W, H, way_, drawn, end,
+                    first="Go back along the arrows, from the ball to where they begin." if backwards else
+                    "First the way that the arrows show.")
     return Question(text=text, figure=figure, choices=Choices(["A", "B", "C", "D", last], lab), answer=ai,
-                    solution=sol, check=lambda i: ("ABCD"[i] if i < 4 else None) == unfolded(W, H, *start)[1])
+                    solution=sol, animation=anim_, check=lambda i: ("ABCD"[i] if i < 4 else None) == unfolded(W, H, *start)[1])
 
 
 LEAD = "A green ball rolls on a table with edges and in the direction as the {} show{}."
@@ -238,7 +288,10 @@ def next_point(rng, harder):
            f"{end} square{'s' if end > 1 else ''} far. It gets to point {names[right]}.")
     return Question(text=text, figure=table(W, H, [start[:2], first], start[:2], names),
                     choices=Choices(list("PQRST"), {i: lab[p] for i, p in enumerate(pts) if i != ai}), answer=ai,
-                    solution=sol, check=lambda i: pts[i] == target)
+                    solution=sol, check=lambda i: pts[i] == target,
+                    animation=animate(W, H, [start[:2], first, right], 1, names=names, first="First the way that the arrow shows.",
+                                      last=f"It turns and rolls on along the other diagonal. Next it hits {where(W, H, right)}, at "
+                                           f"point {names[right]}."))
 
 
 @variant(difficulty=1, key_idea="Follow the squares' diagonals with your finger, and turn at every edge.")
@@ -269,7 +322,9 @@ def count_question(rng, sizes, more, drawn):
             f"an edge, counting {shown} shown in the picture?")
     sol = f"The ball hits {way(W, H, hits)}. Then it falls into hole {hole}: {n} hits."
     return Question(text=text, figure=table(W, H, [start[:2]] + hits[:drawn], start[:2]), choices=choices,
-                    answer=ai, solution=sol, check=value_check(choices, unfolded(W, H, *start)[0]))
+                    answer=ai, solution=sol, check=value_check(choices, unfolded(W, H, *start)[0]),
+                    animation=animate(W, H, [start[:2]] + hits + [{"A": (0, 0), "B": (W, 0), "C": (W, H), "D": (0, H)}[hole]],
+                                      drawn, f"Now it falls into hole {hole}. That makes {n} hits.", count=True))
 
 
 @variant(difficulty=2, key_idea="Draw the whole way to the hole first, then count the places where the ball touches an edge.")

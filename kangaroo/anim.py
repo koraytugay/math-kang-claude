@@ -9,6 +9,8 @@ and o (opacity). A step has phases, played one after the other; the moves of one
 """
 from __future__ import annotations
 
+import math
+
 START = {"x": 0, "y": 0, "r": 0, "sx": 1, "sy": 1, "o": 1}
 
 
@@ -85,6 +87,18 @@ def poly(*polys, fill="#fff", width=1.4):
 
 def rect(x, y, w, h, fill="#fff", width=1.4):
     return poly([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], fill=fill, width=width)
+
+
+def disc(x, y, r, n=24):
+    """The points of a circle, for poly(...)."""
+    return [(x + r * math.cos(2 * math.pi * i / n), y + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+
+
+def bar(a, b, thick):
+    """The points of a thick line from a to b, for poly(..., width=0): this way a line can have a colour."""
+    d = math.dist(a, b)
+    nx, ny = (a[1] - b[1]) / d * thick / 2, (b[0] - a[0]) / d * thick / 2
+    return [(a[0] + nx, a[1] + ny), (a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny)]
 
 
 def text(x, y, s, size=16, mirror=False):

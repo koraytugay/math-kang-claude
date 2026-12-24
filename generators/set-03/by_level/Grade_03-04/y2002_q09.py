@@ -19,7 +19,7 @@ META = {
     "topics": ["logic", "arithmetic", "balance"],
     "keywords": ["balance scales", "weights"],
     "sticker": ("⚖️", "Balance boss"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 # (small, big) object names: singular, plural

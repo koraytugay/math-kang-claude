@@ -20,7 +20,7 @@ from reportlab.graphics.shapes import Rect
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant, warmup
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant, warmup
 
 META = {
     "source": "set-01/by_level/Grade_03-04_Ecolier/2024 Q14",
@@ -28,7 +28,7 @@ META = {
     "topics": ["counting", "logic"],
     "keywords": ["puzzle-piece chains", "counting with a tree"],
     "sticker": ("⛓️", "Chain builder"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 SHAPES = ["round", "square", "tri"]
@@ -160,6 +160,78 @@ def one_piece(l, r, label, theme, scale=12):
     return f.drawing()
 
 
+# ------------------------------------------------------------------ the animation (practice website)
+def _peg(kind, x, y, s, fill, width=1.2):
+    pts = (anim.disc(x, y, s * 0.5, 16) if kind == "round" else
+           [(x - s * 0.45, y - s * 0.45), (x + s * 0.45, y - s * 0.45), (x + s * 0.45, y + s * 0.45), (x - s * 0.45, y + s * 0.45)]
+           if kind == "square" else [(x - s * 0.55, y), (x + s * 0.45, y + s * 0.52), (x + s * 0.45, y - s * 0.52)])
+    return anim.poly(pts, fill=fill, width=width)
+
+
+def _shapes(kind, left, right, label, theme, fill="#d6d6d6"):
+    """The same piece as in piece(), around (0, 0)."""
+    s, out = 0.6, []
+    if left:
+        out += [anim.rect(-1.25, -0.12, 0.4, 0.24, fill=fill, width=1.2), _peg(left, -1.3, 0, s, fill)]
+    if theme == "train":
+        out += [anim.rect(-1, -0.65, 2, 1.3, fill=fill)] + [anim.poly(anim.disc(x, -0.7, 0.22, 14), fill="#222") for x in (-0.55, 0.55)]
+        if kind == "head":
+            out += [anim.rect(-0.85, 0.65, 0.3, 0.4, fill=fill), anim.rect(-0.45, 0, 0.5, 0.45, width=1.1)]
+        if kind == "tail":
+            out += [anim.poly([(0.6, 0.65), (0.6, 1.15), (0.95, 1.02), (0.6, 0.9)], fill="#222", width=1.2)]
+    else:
+        out += [anim.poly(anim.disc(0, 0, 1), fill=fill)]
+        if kind == "head":
+            out += [anim.poly(anim.disc(-0.25, 0.3, 0.1, 12), fill="#222", width=0.5),
+                    anim.poly(anim.bar((-0.45, -0.32), (0.05, -0.42), 0.07), fill="#222", width=0)]
+        if kind == "tail":
+            out += [anim.poly([(0.95, 0.3), (1.5, 0), (0.95, -0.3)], fill=fill)]
+    if right:
+        out += [_peg(right, 0.58, 0, s, "#fff"), anim.rect(0.58, -0.13, 0.48, 0.26, width=0)]
+    return out + ([anim.text(-0.3 if right else 0, 0, label, 15)] if label else [])
+
+
+def animate(head_r, mids, tail_l, lengths, theme, end, only=None, new=None):
+    """Build all the chains, one first piece after the other. only: this piece is laid already;
+    new: this piece has another colour; end: the last caption, {n} = how many chains."""
+    t = THEMES[theme]
+    part = t["mid"][0]
+    found = [c for c in chains(head_r, mids, tail_l, lengths) if only in (None, c[0])]
+    k, cols = len(mids), 2 if len(found) > 3 else 1
+    long = max((len(c) for c in found), default=1) + 2
+    top_w, step = 3.1 * (k + 2), 1.88
+    small = min(1.0, (top_w / cols - 1.2) / (step * long + 0.6))
+    rows = -(-len(found) // cols)
+    H = 2.5 + rows * 2.5 * small + 0.2
+    sc = anim.Scene(top_w, H, scale=360 / top_w, margin=8)
+    every = [("head", None, head_r, "")] + [("mid", l, r, str(i + 1)) for i, (l, r) in enumerate(mids)] + [("tail", tail_l, None, "")]
+    draw = lambda i: _shapes(*every[i], theme, "#ffe08a" if i - 1 == new else "#d6d6d6")         # noqa: E731
+    at = lambda i: dict(x=1.6 + 3.1 * i, y=H - 1.2)                                              # noqa: E731
+    for i in range(k + 2):
+        sc.actor(f"p{i}", draw(i), **at(i))
+    for n, c in enumerate(found):
+        for j, i in enumerate((0, *(m + 1 for m in c), k + 1)):
+            sc.actor(f"c{n}-{j}", draw(i), **at(i), o=0)
+    first = [i for i, (l, _) in enumerate(mids) if fits(head_r, l)] if only is None else [only]
+    names = lambda xs: " or ".join([", ".join(xs[:-1])] * (len(xs) > 1) + xs[-1:])               # noqa: E731
+    sc.step(f"{t['First'].capitalize()} has a {SHAPE_WORD[head_r]} hole. So the next one is {part} {names([str(i + 1) for i in first])}."
+            if only is None else f"{part.capitalize()} {only + 1} is already laid after {t['First']}. Find every way to go on.")
+    n = 0
+    for a in first:
+        mine = [c for c in found if c[0] == a]
+        if not mine:
+            sc.step(f"{part.capitalize()} {a + 1} fits after {t['First']}, but no {t['thing'][0]} we look for starts like that.")
+        for m, c in enumerate(mine):
+            x0 = (n % cols) * top_w / cols + 0.5 + small
+            y0 = H - 2.7 - (n // cols) * 2.5 * small - 1.15 * small
+            ph = [[anim.move(f"c{n}-{j}", x=x0 + j * step * small, y=y0, sx=small, sy=small, o=1)] for j in range(len(c) + 2)]
+            lead = "" if only is not None or len(first) == 1 or m else f"Start with {part} {a + 1}. "
+            sc.step(f"{lead}Number {n + 1}: {t['First']}, {', '.join(str(i + 1) for i in c)}, {t['Last']}.", *ph, ms=520)
+            n += 1
+    sc.step(end.format(n=len(found)))
+    return sc.data
+
+
 # ------------------------------------------------------------------ question text
 def _intro(theme, name, k, lengths):
     t = THEMES[theme]
@@ -213,7 +285,9 @@ def count_all(rng, harder):
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, order="asc")
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
                     solution=_solution_lines(head_r, mids, tail_l, lengths, theme),
-                    check=value_check(choices, len(brute(head_r, mids, tail_l, lengths))))
+                    check=value_check(choices, len(brute(head_r, mids, tail_l, lengths))),
+                    animation=animate(head_r, mids, tail_l, lengths, theme,
+                                      f"Every way is tried. That makes {{n}} different {t['thing'][1]}."))
 
 
 @variant(difficulty=2,
@@ -244,7 +318,9 @@ def exact_length(rng, harder):
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
                     solution=f"Count only the numbered {t['mid'][1]}, not {t['First']} and {t['Last']}. " +
                     _solution_lines(head_r, mids, tail_l, [m], theme),
-                    check=value_check(choices, len(brute(head_r, mids, tail_l, [m]))))
+                    check=value_check(choices, len(brute(head_r, mids, tail_l, [m]))),
+                    animation=animate(head_r, mids, tail_l, [m], theme,
+                                      f"Every way is tried. With exactly {m} {t['mid'][1]} between the ends there are {{n}} {t['thing'][1]}."))
 
 
 @variant(difficulty=2,
@@ -278,7 +354,9 @@ def never_used(rng, harder):
     used_b = {i for c in found_b for i in c}
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=bad,
                     solution=sol,
-                    check=lambda i: (i < k and i not in used_b) or (i == k and len(used_b) == k))
+                    check=lambda i: (i < k and i not in used_b) or (i == k and len(used_b) == k),
+                    animation=animate(head_r, mids, tail_l, lengths, theme,
+                                      f"These are all the {t['thing'][1]}. {t['mid'][0].capitalize()} {bad + 1} is in none of them."))
 
 
 @variant(difficulty=3,
@@ -322,7 +400,10 @@ def extra_piece(rng, harder):
                                      for i, c in enumerate(counts) if i != ai}),
                     choice_figures=[one_piece(l, r, lab, theme, scale=15) for l, r in cands], answer=ai,
                     solution=sol,
-                    check=lambda i: len(brute(head_r, mids + [cands[i]], tail_l, lengths)) == target)
+                    check=lambda i: len(brute(head_r, mids + [cands[i]], tail_l, lengths)) == target,
+                    animation=animate(head_r, mids + [cands[ai]], tail_l, lengths, theme, new=k,
+                                      end=f"With this new {t['mid'][0]} (yellow) there are {target}. It has a {SHAPE_WORD[cands[ai][0]]} "
+                                          f"peg and a {SHAPE_WORD[cands[ai][1]]} hole."))
 
 
 @variant(difficulty=3,
@@ -356,7 +437,9 @@ def start_given(rng, harder):
                                         (k - 1, f"count the {t['mid'][1]} that are left instead of the {t['thing'][1]}"),
                                         (ans + 2, f"count two {t['thing'][1]} twice")], rng, lo=1, order="asc")
     return Question(text=text, figure=pieces_pic(head_r, mids, tail_l, theme), choices=choices, answer=ai,
-                    solution=sol, check=value_check(choices, value))
+                    solution=sol, check=value_check(choices, value),
+                    animation=animate(head_r, mids, tail_l, lengths, theme, only=p,
+                                      end=f"Every way is tried. There are {{n}} ways to finish the {t['thing'][0]}."))
 
 
 # ------------------------------------------------------------------ teaching page

@@ -14,9 +14,11 @@ already shaded (24).
 
 Grade 5-6 question for grade 4 kids: no step is harder than the original (parent, 2026-12-12).
 """
+import math
+
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, value_check
 
 META = {
@@ -26,7 +28,7 @@ META = {
     "keywords": ["lines of symmetry", "shading squares", "mirror images"],
     "sticker": ("🕸️", "Symmetry spinner"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 GREEN = colors.Color(0.35, 0.68, 0.35)
@@ -82,6 +84,49 @@ def grid(cells, n, lines=""):
     return f.drawing()
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+FOLD = {"V": ("the upright line", 90), "H": ("the line across the middle", 0),
+        "D": ("the diagonal from the top left", -45), "E": ("the diagonal from the top right", 45)}
+
+
+def animate(cells, n, lines):
+    """Fold the shaded squares over one line after the other, then number the new ones."""
+    sc = anim.Scene(n, n, scale=min(46, 270 / n), margin=30)
+    mid = n / 2
+    box = lambda r, c: [(c, n - 1 - r), (c + 1, n - 1 - r), (c + 1, n - r), (c, n - r)]          # noqa: E731
+    sc.actor("grid", [anim.poly(*[box(r, c) for r in range(n) for c in range(n)], width=1)])
+    sc.actor("old", [anim.poly(*[box(r, c) for r, c in sorted(cells)], fill="#59ad59", width=1)])
+    cur, plan = set(cells), []
+    for k in lines:
+        new = {MIRROR[k](r, c, n) for r, c in cur} - cur
+        plan.append((k, set(cur), new))
+        cur |= new
+    for k, before, new in plan:
+        if new:
+            sc.actor(f"new{k}", [anim.poly(*[box(r, c) for r, c in sorted(new)], fill="#ffd27a", width=1)], o=0)
+    for k, before, new in plan:         # the copy that folds over, drawn as if the line lay flat, and turned back by r
+        a = math.radians(-FOLD[k][1])
+        flat = [[((x - mid) * math.cos(a) - (y - mid) * math.sin(a), (x - mid) * math.sin(a) + (y - mid) * math.cos(a))
+                 for x, y in box(r, c)] for r, c in sorted(before)]
+        sc.actor(f"copy{k}", [anim.poly(*flat, fill="#f0a030", width=1)], x=mid, y=mid, r=-FOLD[k][1], o=0)
+        sc.actor(f"line{k}", [anim.poly(anim.bar((-mid * (1 if k in "VH" else 1.35) - 0.4, 0),
+                                                 (mid * (1 if k in "VH" else 1.35) + 0.4, 0), 0.08), fill="#cc1a1a", width=0)],
+                 x=mid, y=mid, r=-FOLD[k][1], o=0.35)
+    sc.step("The green squares are already shaded. " + ("Fold them over the red line." if len(lines) == 1 else
+                                                        "Fold them over every red line, one after the other."))
+    for k, before, new in plan:
+        found = (f"{len(new)} new square{'s' if len(new) > 1 else ''}." if new else
+                 "every square lands on one that is already there, nothing new.")
+        sc.step(f"Fold everything over {FOLD[k][0]}: {found}",
+                [anim.move(f"line{k}", o=1), anim.move(f"copy{k}", o=0.75)], [anim.move(f"copy{k}", sy=-1)],
+                [anim.move(f"copy{k}", o=0), anim.move(f"line{k}", o=0.35)] + ([anim.move(f"new{k}", o=1)] if new else []),
+                ms=1100)
+    fresh = sorted(cur - set(cells))
+    sc.actor("count", [anim.text(c + 0.5, n - r - 0.5, i, 15) for i, (r, c) in enumerate(fresh, 1)], o=0)
+    sc.step(f"Count only the new squares: {len(fresh)}. The green ones were there before.", [anim.move("count", o=1)])
+    return sc.data
+
+
 def ask(rng, make, n, lines, text, show):
     while True:
         cells = make()
@@ -120,7 +165,7 @@ def ask(rng, make, n, lines, text, show):
     true = len(set().union(*(places(c, n, lines) for c in cells)) - set(cells))
     assert symmetric(full, n, lines)
     return Question(text=text, figure=grid(cells, n, lines if show else ""), choices=choices, answer=ai, solution=sol,
-                    check=value_check(choices, true))
+                    check=value_check(choices, true), animation=animate(cells, n, lines))
 
 
 def corner(rng, n, k):

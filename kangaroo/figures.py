@@ -94,6 +94,19 @@ class Fig:
                           fontName=self.font, fontSize=self.fs * 0.95))
 
     def drawing(self) -> Drawing:
+        """The finished drawing. It grows when something was drawn over its edge (a label, a plate of a balance),
+        so nothing is ever cut off."""
+        x0, y0, x1, y1 = self.d.getBounds()
+        left, low = max(0, -x0), max(0, -y0)
+        right, high = max(0, x1 - self.d.width), max(0, y1 - self.d.height)
+        if max(left, low, right, high) > 1:
+            pad = 2
+            left, low, right, high = (v + pad if v else 0 for v in (left, low, right, high))
+            out = Drawing(self.d.width + left + right, self.d.height + low + high)
+            g = Group(*self.d.contents)
+            g.translate(left, low)
+            out.add(g)
+            self.d = out
         return self.d
 
 

@@ -20,7 +20,7 @@ import re
 from reportlab.graphics.shapes import Drawing, Group, Line, Polygon, String
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, text_choices, variant
+from kangaroo import Fig, Question, anim, numeric_choices, text_choices, variant
 from kangaroo.choices import Choices
 from kangaroo.figures import row
 
@@ -31,7 +31,7 @@ META = {
     "keywords": ["road tiles", "which roads meet", "travel from to"],
     "sticker": ("🛣️", "Road tiler"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 ROAD = colors.Color(0.78, 0.78, 0.78)
@@ -226,6 +226,120 @@ def board_and_tiles(tiles):
     return row([board(max_px=130), right], gap=20)
 
 
+# ------------------------------------------------------------------ the animation (practice website)
+GREY, GREEN, RED, WHITE, YELLOW = "#c7c7c7", "#59b359", "#e35d5d", "#fff", "#ffe27a"
+GROUP_COLOURS = ["#59b359", "#5a93dd", "#e59a3c"]
+
+
+class Village:
+    """The six houses around the middle; tiles go into the middle and a car drives along their roads."""
+
+    def __init__(self, tiles, numbers=True):
+        many = len(tiles) > 1
+        self.tiles, self.many = tiles, many
+        self.w, self.c = 5.8, (2.9, 2.75 + (1.75 if many else 0))
+        self.sc = sc = anim.Scene(self.w, 5.6 + (1.75 if many else 0), scale=50, margin=6)
+        cx, cy = self.c
+        pt = lambda k, r: (cx + mid(k, r)[0], cy + mid(k, r)[1])                                 # noqa: E731
+        hexa = [(R * math.cos(math.radians(30 + 60 * i)), R * math.sin(math.radians(30 + 60 * i))) for i in range(6)]
+        sc.actor("roads", [anim.poly(*[anim.bar(pt(k, APO), pt(k, 2.1), 0.24) for k in range(6)], fill=GREY, width=0),
+                           anim.poly([(cx + x, cy + y) for x, y in hexa], width=1.4)])
+        for i, t in enumerate(tiles):
+            sc.actor(f"tile{i}", [anim.poly(hexa, width=1.4), self.roads(t, GREY)] +
+                     ([anim.text(-0.85, 0.85, i + 1, 20)] if many else []), **self.home(i))
+            for j, g in enumerate(t):
+                sc.actor(f"lit{i}-{j}", [self.roads((g,), GROUP_COLOURS[j])], x=cx, y=cy, o=0)
+        s = 0.25
+        for k, h in enumerate(HOUSES):
+            x, y = pt(k, 2.25)
+            sc.actor(f"house{h}", [anim.poly([(x - s, y - s), (x + s, y - s), (x + s, y + s), (x, y + 0.55), (x - s, y + s)]),
+                                   anim.text(x, y, h, 17)])
+        self.pt = pt
+        sc.actor("car", [anim.text(0, 0, "🚗", 24)], x=cx, y=cy, o=0)
+
+    def home(self, i):
+        return dict(x=0.6 + 1.15 * i, y=0.75, sx=0.46, sy=0.46) if self.many else dict(x=self.c[0], y=self.c[1])
+
+    @staticmethod
+    def roads(tile, fill):
+        segs = segments(tile)
+        return anim.poly(*[anim.bar(mid(k), j, 0.24) for k, j in segs], *[anim.disc(*j, 0.12) for _, j in segs], fill=fill, width=0)
+
+    def drive(self, i, start):
+        """Phases: the car goes from the start house to every house it can reach, along the drawn roads."""
+        tile, k0 = self.tiles[i], SIDE[start]
+        path = [(k, j) for k, j in segments(tile) if k == k0]
+        ph = [[anim.move("car", x=self.pt(k0, 2.25)[0], y=self.pt(k0, 2.25)[1])], [anim.move("car", o=1)]]
+        to = lambda p, *more: ph.append([anim.move("car", x=p[0], y=p[1]), *more])               # noqa: E731
+        if not path:
+            to(self.pt(k0, APO * 1.05))
+            return ph + [[anim.move("car", o=0)]]
+        g = next(j for j, g in enumerate(tile) if k0 in g)
+        j = path[0][1]
+        meet = (self.c[0] + j[0], self.c[1] + j[1])
+        to(self.pt(k0, APO))
+        to(meet, anim.move(f"lit{i}-{g}", o=1))
+        for k in [k for k, jj in segments(tile) if jj == j and k != k0]:
+            to(self.pt(k, APO))
+            to(self.pt(k, 2.25), anim.move(f"house{HOUSES[k]}", f=GREEN))
+            if k != [k for k, jj in segments(tile) if jj == j and k != k0][-1]:
+                to(self.pt(k, APO))
+                to(meet)
+        return ph + [[anim.move("car", o=0)]]
+
+
+def _list(houses):
+    houses = sorted(houses)
+    return " and ".join([", ".join(houses[:-1])] * (len(houses) > 1) + houses[-1:]) or "no house"
+
+
+def animate_visit(tile, start, right, cannot):
+    v = Village([tile])
+    r = reach(tile, start)
+    v.sc.step(f"The car starts at house {start} (yellow). Follow the roads that meet.", [anim.move(f"house{start}", f=YELLOW)])
+    v.sc.step(f"From {start} the car gets to {_list(r)}.", *v.drive(0, start), ms=650)
+    v.sc.step(f"No road that it can take leads to {right}. So house {right} is the one it cannot reach." if cannot else
+              f"All the other roads do not meet this one. So house {right} is the only one it can reach.",
+              [anim.move(f"house{right}", f=RED if cannot else GREEN)])
+    return v.sc.data
+
+
+def animate_tiles(rules, tiles):
+    """Try every tile in the middle: which houses does the car reach, and is that what the rules say?"""
+    v = Village(tiles)
+    start = rules[0][0]
+    yes, no = [b for _, b, w in rules if w], [b for _, b, w in rules if not w]
+    want = f"reach {_list(yes)}" + (f", but not {' or '.join(sorted(no))}" if no else "")
+    v.sc.step(f"From house {start} the car should {want}. Try every hexagon in the middle.", [anim.move(f"house{start}", f=YELLOW)])
+    good, back = [], []
+    for i, t in enumerate(tiles):
+        r = reach(t, start)
+        bad = [b for b in yes if b not in r], [b for b in no if b in r]
+        if fits(t, rules):
+            good.append(str(i + 1))
+        why = ("It fits!" if not (bad[0] or bad[1]) else f"It does not fit: {_list(bad[0])} is missing." if bad[0] else
+               f"It does not fit: the car must not get to {_list(bad[1])}.")
+        v.sc.step(f"Hexagon {i + 1}: from {start} to {_list(r)}. {why}",
+                  *([back] if back else []), [anim.move(f"tile{i}", x=v.c[0], y=v.c[1], sx=1, sy=1)], *v.drive(i, start), ms=480)
+        back = [anim.move(f"tile{i}", **v.home(i), f="#c9efc9" if fits(t, rules) else "#f7cccc"),       # green: it fits
+                anim.move([f"lit{i}-{j}" for j in range(len(t))], o=0), anim.move([f"house{h}" for h in HOUSES if h != start], f=WHITE)]
+    n = len(good)
+    v.sc.step(f"Now all the hexagons are checked. {'None of them fits' if not n else 'Only hexagon ' + good[0] + ' fits' if n == 1 else 'Hexagons ' + _list(good) + ' fit'}: "
+              f"that is {n}.", back)
+    return v.sc.data
+
+
+def animate_groups(tile, sentence):
+    v = Village([tile])
+    v.sc.step("Find the roads that meet, and give them one colour.")
+    for j, g in enumerate(tile):
+        houses = [HOUSES[k] for k in g]
+        v.sc.step(f"These roads meet: you can travel between {_list(houses)}.",
+                  [anim.move(f"lit0-{j}", o=1)] + [anim.move(f"house{h}", f=GROUP_COLOURS[j]) for h in houses])
+    v.sc.step(f"Same colour: you can travel. Different colours: you cannot. So this is true: {re.sub('<.*?>', '', sentence)}")
+    return v.sc.data
+
+
 # ------------------------------------------------------------------ words
 def rules_text(rules):
     start = rules[0][0]
@@ -309,7 +423,7 @@ def visit(rng, harder):
     ch, ans = text_choices(right, wrong, rng)
     check = (lambda i: (ch[i] not in reach(tile, start))) if cannot else (lambda i: ch[i] in reach(tile, start))
     return Question(text=text, figure=board(tile), choices=ch, answer=ans, solution=sol,
-                    difficulty=1, check=check)
+                    difficulty=1, check=check, animation=animate_visit(tile, start, right, cannot))
 
 
 @variant(difficulty=1,
@@ -329,7 +443,7 @@ def which_tile(rng, harder):
                       for i, t in enumerate(tiles) if i != good for a, b, w in broken(t, rules)[:1]))
     return Question(text=text, figure=board(max_px=130), choices=ch, answer=good,
                     choice_figures=[tile_picture(t) for t in tiles], solution=sol, difficulty=1,
-                    check=lambda i: check_rules(tiles[i], rules))
+                    check=lambda i: check_rules(tiles[i], rules), animation=animate_tiles(rules, tiles))
 
 
 @variant(difficulty=2,
@@ -364,7 +478,7 @@ def two_tiles(rng, harder):
         a, b = (int(x) - 1 for x in ch[i].split(" and "))
         return check_rules(tiles[a], rules) and check_rules(tiles[b], rules)
     return Question(text=text, figure=board_and_tiles(tiles), choices=ch, answer=ans, solution=sol,
-                    difficulty=2, check=check)
+                    difficulty=2, check=check, animation=animate_tiles(rules, tiles))
 
 
 @variant(difficulty=3,
@@ -390,7 +504,7 @@ def how_many_fit(rng, harder):
            + f". Fitting: {', '.join(fit_list) if fit_list else 'none'} - that is {n_good}.")
     count = sum(check_rules(t, rules) for t in tiles)
     return Question(text=text, figure=board_and_tiles(tiles), choices=ch, answer=ans, solution=sol,
-                    difficulty=3, check=lambda i: int(ch[i]) == count)
+                    difficulty=3, check=lambda i: int(ch[i]) == count, animation=animate_tiles(rules, tiles))
 
 
 @variant(difficulty=3,
@@ -442,4 +556,4 @@ def true_sentence(rng, harder):
         says_can = "not" not in ch[i]
         return (b in reach(tile, a)) == says_can
     return Question(text=text, figure=board(tile), choices=ch, answer=ans, solution=sol,
-                    difficulty=3, check=check)
+                    difficulty=3, check=check, animation=animate_groups(tile, right[0]))
