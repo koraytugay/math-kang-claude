@@ -332,10 +332,10 @@ function renderQuestion() {
 const SKIP_TEXT = $("skip").textContent;
 let hinted = false, hintedAt = 0;
 const hintOf = (q) => q.key_idea || index.generators.find((g) => g.key === q.gen)?.skill || "";
-function showHint(title) {
+function showHint() {
     hinted = true;
     hintedAt = Date.now();
-    $("hint").innerHTML = `<div class="kt-alert__title">${title}</div>${hintOf(session[pos])}`;
+    $("hint").innerHTML = hintOf(session[pos]);
     $("hint").hidden = false;
     $("hint-btn").hidden = true;
     $("skip").textContent = "Skip anyway - Study with Dad";
@@ -408,7 +408,7 @@ let skipping = false;
 async function skip() {
     const q = session[pos];
     if (!$("feedback").hidden || skipping) return;
-    if (!hinted && hintOf(q)) return showHint("Try it with this idea:");
+    if (!hinted && hintOf(q)) return showHint();
     if (Date.now() - hintedAt < 800) return;                 // a double click is not "skip anyway"
     skipping = true;
     $("skip").disabled = true;
@@ -644,7 +644,7 @@ $("teach-btn").onclick = openTeach;
 $("next").onclick = next;
 $("skip").onclick = skip;
 $("check").onclick = check;
-$("hint-btn").onclick = () => { if ($("feedback").hidden && !hinted) showHint("Here is an idea:"); };
+$("hint-btn").onclick = () => { if ($("feedback").hidden && !hinted) showHint(); };
 $("quit").onclick = () => (results.length ? finish() : (show("who"), renderProfiles(), clearProfileUrl()));
 $("again").onclick = () => start(profile);
 // Keep practising: back to the same session, at the next question if this one was answered.
