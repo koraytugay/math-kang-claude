@@ -134,13 +134,26 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | 2021 Q2 | mixing paint, parts of a mixture, same colour | Work out how many parts white there are for each 1 part of colour: fewer white parts for each one means a darker mixture | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q02.pdf) |
 | 2021 Q6 | through the gate, sliding figures, row by row | A figure slides through a gate one row at a time and can move sideways in between: measure every row from its first to its last square, gaps too | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q06.pdf) |
 | 2021 Q8 | bouncing ball, holes in the corners, diagonal path | Draw the ball's way square by square along the diagonals; at every edge it turns and goes on along the other diagonal | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q08.pdf) |
+| 2021 Q9 | fallen pieces, orange and white block, storey by storey | Go storey by storey: in each row of pieces, count from the front how many are missing before the first piece that is still there | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q09.pdf) |
+| 2021 Q11 | letter pyramid, side views, same ball seen twice | A ball on an edge is seen in two pictures, but it is one ball: match the edges and count every ball once | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q11.pdf) |
+| 2021 Q13 | cutting a number, smallest sum, place value | Make the longest part as short as you can, and let it start with a small digit; then add carefully | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q13.pdf) |
+| 2021 Q14 | round tours, map with roads, around the outside | Add the small tours, then take away the roads in the middle that the big tour does not use | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q14.pdf) |
+| 2021 Q16 | two piles, taking turns, take it apart from the top | Work backwards: take the tokens off from the top, in turns, starting with the player who was last | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q16.pdf) |
+| 2021 Q18 | trains meeting, double track, fast and slow | In the same time the faster train goes more sections: move both trains step by step until they meet | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q18.pdf) |
+| 2021 Q19 | lines of symmetry, shading squares, mirror images | Mirror every shaded square in every line of symmetry, mirror the new ones too, and count only the new squares | [PDF](output/previews/set-03/by_level/Grade_05-06/y2021_q19.pdf) |
 
 ## Canada Math Kangaroo 2022, Grade 5-6
 
 | Question | Keywords | What it practises | Preview |
 |---|---|---|---|
 | 2022 Q6 | joining number cards, smallest number, order of the cards | Look at the first digit of each card, not at how big its number is; if two cards start the same, try both orders and compare | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q06.pdf) |
+| 2022 Q8 | breaking spaghetti, odd and even, grows each time | One piece goes away and three new ones come: see how many more pieces there are each time, and count on from the start | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q08.pdf) |
+| 2022 Q11 | elephants at a junction, keeping the order, two lanes | Nobody overtakes: send them off one by one from the front and look for a place for each in one of the lanes | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q11.pdf) |
 | 2022 Q14 | turned water tank, water depth, volume | The amount of water stays the same: compare the old base with the new base - how many times smaller the base gets, that many times deeper the water gets | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q14.pdf) |
+| 2022 Q15 | see-through paper, folding twice, mirror at the fold | Folding is like a mirror at the fold line: fold one part at a time, and what is close to the line stays close | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q15.pdf) |
+| 2022 Q17 | number boxes, correct calculation, try every number | Test the numbers one by one in the shaded box, and look each time for a calculation with the other numbers | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q17.pdf) |
+| 2022 Q19 | dog weights, all different, at least | All weights are different whole numbers: find the smallest weight the heaviest one can have, and see what is left for the others | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q19.pdf) |
+| 2022 Q20 | points on a line, distances, left or right | Draw the line and place one point after the other; each point can go left or right, so try both and check with the last distance | [PDF](output/previews/set-03/by_level/Grade_05-06/y2022_q20.pdf) |
 
 ## Canada Math Kangaroo 2023, Grade 5-6
 

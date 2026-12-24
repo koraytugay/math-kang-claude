@@ -74,11 +74,11 @@ on:
         type: boolean
         default: false
       canada_2021:
-        description: 'Canada Math Kangaroo 2021, Grade 5-6: mixing paint, through the gate, bouncing ball'
+        description: 'Canada Math Kangaroo 2021, Grade 5-6: mixing paint, through the gate, bouncing ball, fallen pieces, letter pyramid, cutting a number, round tours, two piles, trains meeting, lines of symmetry'
         type: boolean
         default: false
       canada_2022:
-        description: 'Canada Math Kangaroo 2022, Grade 5-6: joining number cards, turned water tank'
+        description: 'Canada Math Kangaroo 2022, Grade 5-6: joining number cards, breaking spaghetti, elephants at a junction, turned water tank, see-through paper, number boxes, dog weights, points on a line'
         type: boolean
         default: false
       canada_2023:
