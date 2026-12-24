@@ -22,7 +22,7 @@ from collections import Counter
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices, numeric_choices, value_check
 from kangaroo.figures import row
 
@@ -33,7 +33,7 @@ META = {
     "keywords": ["letter pyramid", "side views", "same ball seen twice"],
     "sticker": ("🛕", "Pyramid turner"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 GREY = colors.Color(0.84, 0.84, 0.84)
@@ -93,6 +93,76 @@ TURN = ("The pyramid is turned to its next side each time: the right edge of pic
         "of picture 1.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+EDGE = {1: "#ffc98a", 4: "#ffc98a", 2: "#b9d7fa", 5: "#b9d7fa", 3: "#bfe5b5", 6: "#bfe5b5", 0: "#ffe98a"}    # one colour per edge
+
+
+class Sides:
+    """The three side pictures; every ball knows where else it can be seen."""
+
+    def __init__(self, marks, order, ask=None):
+        """ask: (picture, ball) that shows a question mark there only."""
+        self.sc = sc = anim.Scene(19, 5.2, scale=440 / 19, margin=8)
+        self.see = {}
+        for place, k in enumerate(order):
+            for (x, y), b in zip(SPOTS, VIEWS[k]):
+                sc.actor(f"b{place}_{b}", [anim.poly(anim.disc(0, 0, 0.97), width=1.3), anim.text(0, 0, "?" if (place, b) == ask else marks[b], 17)], x=6.5 * place + 1 + x, y=1 + 1.6 * y)
+                self.see.setdefault(b, []).append(f"b{place}_{b}")
+
+    def paint(self, balls, colour=None):
+        return [anim.move(self.see[b], f=colour or EDGE.get(b, "#ffffff")) for b in balls]
+
+    def once(self):
+        """Look at every ball only once: the doubles fade."""
+        self.sc.step("The top ball is in all three pictures (yellow). It is one ball!", self.paint([0]))
+        self.sc.step("Two pictures always share an edge: the balls of the same colour are the same balls, seen from two sides.", *[self.paint([m, m + 3]) for m in (1, 2, 3)])
+        self.sc.step("So count every ball only once. The pale ones are the doubles. Ten balls are left.", [anim.move([a for v in self.see.values() for a in v[1:]], o=0.18)])
+
+    def solve(self, ball, mark):
+        """Write the answer on the ball with the question mark."""
+        a = self.see[ball][0]
+        at = next(x for x in self.sc.data["actors"] if x["id"] == a)["at"]
+        self.sc.actor("answer", [anim.poly(anim.disc(0, 0, 0.97), fill="#8fd694", width=1.3), anim.text(0, 0, mark, 19)], o=0)
+        self.sc.data["actors"][-1]["at"].update(x=at["x"], y=at["y"])
+        return [anim.move("answer", o=1)]
+
+
+def animate_same_ball(marks, k, ball, other, side, back):
+    s = Sides(marks, (0, 1, 2), ask=(k, ball))
+    s.see[ball].sort(key=lambda a: a != f"b{k}_{ball}")
+    s.sc.step(f"The ball with the question mark is on the {side} edge of picture {k + 1}.", [anim.move([a for a in s.see[b] if a.startswith(f"b{k}_")], f=EDGE[ball]) for b in {ball, (ball - 1) % 3 + 1, (ball - 1) % 3 + 4}])
+    s.sc.step(f"That edge is also the {back} edge of picture {other + 1}: the same balls, seen from the other side.", s.paint({ball, (ball - 1) % 3 + 1, (ball - 1) % 3 + 4}))
+    s.sc.step(f"Look in the same row there: the letter is {marks[ball]}.", s.solve(ball, marks[ball]))
+    s.sc.ending(f"{marks} {ball}")
+    return s.sc.data
+
+
+def animate_count_letter(marks):
+    s = Sides(marks, (0, 1, 2))
+    s.once()
+    a = [b for b in range(10) if marks[b] == "A"]
+    s.sc.step(f"Now count the balls with an A (red): {len(a)}.", *[s.paint([b], "#f0776a") for b in a])
+    return s.sc.data
+
+
+def animate_missing_letter(marks, order, hide, right):
+    s = Sides(marks, order)
+    s.once()
+    pairs = [c for c in "ABCDE" if c != right]
+    s.sc.step(f"Every letter must be there twice. {', '.join(pairs[:-1])} and {pairs[-1]} already are (grey).", *[s.paint([b for b in range(10) if marks[b] == c], "#c4c4c4") for c in pairs])
+    s.sc.step(f"Only {right} is there just once. So the ball with the question mark has the second {right}.", s.solve(hide, right))
+    return s.sc.data
+
+
+def animate_missing_number(marks, order, hide, right, total):
+    s = Sides(marks, order)
+    s.once()
+    rest = [int(m) for i, m in enumerate(marks) if i != hide]
+    s.sc.step(f"Add the nine numbers you know: {' + '.join(map(str, rest))} = {sum(rest)}.", s.paint([b for b in range(10) if b != hide], "#c4c4c4"))
+    s.sc.step(f"All ten together make {total}: {total} - {sum(rest)} = {right}.", s.solve(hide, right))
+    return s.sc.data
+
+
 # ---------------------------------------------------------------- easier variants
 @variant(difficulty=1, key_idea="Find the same ball in the next picture: a right edge there is a left edge here.")
 def same_ball(rng, harder):
@@ -118,7 +188,8 @@ def same_ball(rng, harder):
             f"three sides of the pyramid. {TURN}\n\nWhat is the letter on the ball with the question mark?")
     sol = (f"The ball is on the {side} edge of picture {k + 1}. That is the same edge as the {back} edge of picture "
            f"{other + 1}. In the same row there you see the letter {right}.")
-    return Question(text=text, figure=fig, choices=Choices(letters, lab), answer=ai, solution=sol,
+    scene = animate_same_ball(marks, k, ball, other, side, back)
+    return Question(animation=scene, text=text, figure=fig, choices=Choices(letters, lab), answer=ai, solution=sol,
                     check=lambda i: letters[i] == vs[other][twin])
 
 
@@ -144,7 +215,8 @@ def count_letter(rng, harder):
     sol = (f"Count each ball once. With an A: the top ball {t}, middle row {m}, corners at the bottom {c}, bottom row "
            f"between the corners {e}. Together {n}. (In the pictures you see {naive}, because some balls are in two "
            "or three pictures.)")
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol,
+    scene = animate_count_letter(marks)
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, rebuild(vs)[0].count("A")))
 
 
@@ -170,17 +242,18 @@ def two_each(rng, order, numbered):
            f"between the corners {', '.join(m for m in marks[7:] if m != '?')}. Only {right} is there just once "
            f"({one.get(marks.index(right), 'a ball between two corners')}), so the ball with the question mark has "
            f"the second {right}.")
-    return fig, Choices(letters, lab), ai, sol, check
+    return fig, Choices(letters, lab), ai, sol, check, animate_missing_letter(marks, order, hide, right)
 
 
 @variant(difficulty=2, key_idea="Write down each of the ten balls once; the letter you have only once is the missing one.")
 def with_help(rng, harder):
     """The contest question, but the text says which edges belong together."""
-    fig, choices, ai, sol, check = two_each(rng, (0, 1, 2), True)
+    fig, choices, ai, sol, check, film = two_each(rng, (0, 1, 2), True)
     text = ("A pyramid is built with ten balls, as shown. Each ball has one of the letters A, B, C, D and E on it. There "
             f"are two balls with each letter. The three pictures show the three sides of the pyramid. {TURN}\n\nWhat is "
             "the letter on the ball with the question mark?")
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
+    scene = film
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
 
 
 # ---------------------------------------------------------------- aligned variants
@@ -193,11 +266,12 @@ def any_order(rng):
 @variant(difficulty=3, key_idea="Balls on the edges are in two pictures: match the edges and count every ball only once.")
 def contest(rng, harder):
     """The contest question."""
-    fig, choices, ai, sol, check = two_each(rng, any_order(rng), False)
+    fig, choices, ai, sol, check, film = two_each(rng, any_order(rng), False)
     text = ("A triangular pyramid is built with ten identical balls, as shown. Each ball has one of the letters A, B, C, D "
             "and E on it. There are two balls marked with each letter. The picture shows three side views of the "
             "pyramid.\n\nWhat is the letter on the ball with the question mark?")
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
+    scene = film
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
 
 
 @variant(difficulty=3, key_idea="Add the numbers of the nine other balls, each ball only once, and compare with the total.")
@@ -215,7 +289,8 @@ def number_balls(rng, harder):
             break
     shown_marks = [str(m) for m in marks]
     shown_marks[hide] = "?"
-    vs, fig = shown(shown_marks, any_order(rng))
+    shuffled = any_order(rng)
+    vs, fig = shown(shown_marks, shuffled)
     choices, ai = numeric_choices(right, [(v, t) for v, t in mist if v > 0], rng, lo=1)
     text = ("A triangular pyramid is built with ten identical balls, as shown. Each ball has a number on it. The sum of "
             f"the numbers on the ten balls is {total}. The picture shows three side views of the pyramid.\n\nWhat is the "
@@ -229,4 +304,5 @@ def number_balls(rng, harder):
         ways = rebuild(vs)
         return bool(ways) and all(sum(int(choices[i]) if m == "?" else int(m) for m in w) == total for w in ways)
 
-    return Question(text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)
+    scene = animate_missing_number(shown_marks, shuffled, hide, right, total)
+    return Question(animation=scene, text=text, figure=fig, choices=choices, answer=ai, solution=sol, check=check)

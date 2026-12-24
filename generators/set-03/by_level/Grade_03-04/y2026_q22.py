@@ -27,7 +27,7 @@ from itertools import combinations, product
 from reportlab.graphics.shapes import Polygon
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 from kangaroo.choices import Choices
 
 META = {
@@ -38,7 +38,7 @@ META = {
     "keywords": ["hidden cubes", "cube views", "black and white cubes"],
     "sticker": ("👀", "Side peeker"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "harder"),   # vs the original contest question: steps 1, 2, 3, 3 harder (2026-11-23)
-    "version": 2,
+    "version": 3,
 }
 
 PEOPLE = ["Lily", "Mia", "Lena", "Nora", "Sara", "Ella", "Zoe", "Maya"]
@@ -262,10 +262,99 @@ def _view_question(rng, side, mode):
                f"black and {8 - hb} white cubes are hidden. Check the pictures: {reasons}. "
                f"Only {'ABCDE'[ai]} is possible.")
     possible = possible_views(cube, side, hb)
-    return Question(text=text, figure=cube_pic(cube, side=side),
+    scene = animate_view(cube, side, colour if mode == "easy" else None)
+    return Question(animation=scene, text=text, figure=cube_pic(cube, side=side),
                     choices=Choices([f"picture {L}" for L in "ABCDE"], labels),
                     choice_figures=[view_pic(v) for v in opts], answer=ai, solution=sol,
                     check=lambda i: opts[i] in possible)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+class Pile:
+    """The big cube as single small cubes that can be taken away layer by layer."""
+
+    def __init__(self, cube, n=N, room=0.0):
+        self.n, self.cube = n, cube
+        self.w = n * (1 + DX) + 1.4
+        self.sc = sc = anim.Scene(self.w + room, n * (1 + DY) + 1.2, scale=min(62, 440 / (self.w + room)), margin=8)
+        self.p = lambda x, y, z: (0.7 + x + DX * y, 0.5 + z + DY * y)
+        for y in range(n)[::-1]:
+            for z in range(n):
+                for x in range(n):
+                    a, b = self.p(x, y, z)
+                    front, top, right = ("#4d4d4d", "#666666", "#3a3a3a") if cube[(x, y, z)] else ("#ffffff", "#f1f1f1", "#dfdfdf")
+                    sc.actor(self.id((x, y, z)), [anim.rect(0, 0, 1, 1, fill=front, width=1.2), anim.poly([(0, 1), (1, 1), (1 + DX, 1 + DY), (DX, 1 + DY)], fill=top, width=1.2),
+                                                  anim.poly([(1, 0), (1 + DX, DY), (1 + DX, 1 + DY), (1, 1)], fill=right, width=1.2)], x=a, y=b)
+
+    @staticmethod
+    def id(c):
+        return "c%d%d%d" % c
+
+    def layers(self):
+        """The cubes on the front, then on top, then on the right side: each cube only once."""
+        n, cells = self.n, sorted(self.cube)
+        front = [c for c in cells if c[1] == 0]
+        top = [c for c in cells if c[2] == n - 1 and c not in front]
+        right = [c for c in cells if c[0] == n - 1 and c not in front + top]
+        return [("front", front, (-0.6, -0.45)), ("top", top, (0, 0.6)), ("right side", right, (0.7, 0))]
+
+    def away(self, cells, by):
+        return [[anim.move([self.id(c) for c in cells], by=by)], [anim.move([self.id(c) for c in cells], o=0)]]
+
+
+def animate_hidden(cube, n):
+    pile, seen = Pile(cube, n), 0
+    for i, (word, cells, by) in enumerate(pile.layers()):
+        seen += len(cells)
+        pile.sc.step(f"Take away {'all the cubes' if i == 0 else 'the cubes'} you can see on the {word}: {len(cells)}{' more' if i else ''} cubes.", *pile.away(cells, by))
+    left = (n - 1) ** 3
+    pile.sc.step(f"What is left could not be seen: {n - 1} × {n - 1} × {n - 1} = {left} cube{'' if left == 1 else 's'}.")
+    pile.sc.step(f"Check: {n ** 3} cubes in all, {seen} were seen. {n ** 3} - {seen} = {left}.")
+    return pile.sc.data
+
+
+def animate_hidden_colour(cube, white=False):
+    pile, seen, word = Pile(cube), [], "white" if white else "black"
+    want = lambda cs: sum(cube[c] != white for c in cs)                                                                  # noqa: E731
+    for i, (name, cells, by) in enumerate(pile.layers()):
+        seen.append(want(cells))
+        pile.sc.step(f"Take away the cubes on the {name}. {seen[-1]} of these {len(cells)} {'is' if seen[-1] == 1 else 'are'} {word}." + (" (Every cube counts only once.)" if i else ""), *pile.away(cells, by))
+    total = want(cube)
+    pile.sc.step(f"You could see {' + '.join(map(str, seen))} = {sum(seen)} {word} cubes. There are {total} in all, so {total} - {sum(seen)} = {total - sum(seen)} {word} ones were hidden.")
+    return pile.sc.data
+
+
+def animate_view(cube, side, colour=None):
+    """Copy what is seen from the left or from behind into a flat picture. colour: all hidden cubes have it."""
+    pile = Pile(cube, room=3.6)
+    sc, truth = pile.sc, view_of(cube, side)
+    layer = [VIEW[side](r, c) for r in range(3) for c in range(3)]
+    x0, y0 = pile.w + 0.4, 1.0
+    for r in range(3):
+        for c in range(3):
+            cell = VIEW[side](r, c)
+            a, b = pile.p(*cell)
+            sc.actor(f"v{r}{c}", [anim.rect(0, 0, 1, 1, fill="#c9c9c9", width=1.4)], x=a, y=b, o=0)
+            if not is_known(side, r, c):
+                sc.actor(f"q{r}{c}", [anim.text(0.5, 0.5, "?", 24)], x=x0 + c, y=y0 + 2 - r, o=0)
+    ink = lambda r, c: "#4d4d4d" if truth[r][c] else "#ffffff"                                                           # noqa: E731
+    cells = [(r, c) for r in range(3) for c in range(3)]
+    known, unknown = [p for p in cells if is_known(side, *p)], [p for p in cells if not is_known(side, *p)]
+    sc.step(f"{'From the left' if side == 'left' else 'From behind'} you see only this layer of 9 cubes.", [anim.move([pile.id(c) for c in cube if c not in layer], o=0.12)])
+    turned = ("The front of the cube is on the right in this view." if side == "left" else "Left and right change places in this view.")
+    sc.step(f"Draw the 9 squares. {turned}", [anim.move(f"v{r}{c}", o=1) for r, c in cells], [anim.move(f"v{r}{c}", x=x0 + c, y=y0 + 2 - r) for r, c in cells])
+    sc.step("The drawing of the cube shows 5 of these cubes. Copy their colours.", *[[anim.move(f"v{r}{c}", f=ink(r, c))] for r, c in known], [anim.move(f"q{r}{c}", o=1) for r, c in unknown])
+    fill = [anim.move(f"v{r}{c}", f=ink(r, c)) for r, c in unknown] + [anim.move(f"q{r}{c}", o=0) for r, c in unknown]
+    if colour:
+        sc.step(f"The other four are hidden in the drawing, and all the hidden cubes are {colour}.", fill)
+    else:
+        total, seen = _counts(cube)
+        hb = total - seen
+        sc.step(f"The other four are hidden in the drawing. You can see {seen} black cubes there, and there are {total} in all. So 8 cubes are hidden: {hb} black and {8 - hb} white.")
+        limit = f"at most {hb} black" if hb < 4 else f"at most {8 - hb} white"
+        sc.step(f"So among the four question marks there can be {limit}. For example like this.", fill)
+    sc.ending(truth)
+    return sc.data
 
 
 # ------------------------------------------------------------------ variants
@@ -292,7 +381,8 @@ def hidden_cubes(rng, harder):
         k = int(choices[i].split()[0])
         return k == sum(1 for x in range(n) for y in range(n) for z in range(n)
                         if y != 0 and z != n - 1 and x != n - 1)
-    return Question(text=text, figure=cube_pic(cube, n=n, max_px=110 if n < 4 else 125),
+    scene = animate_hidden(cube, n)
+    return Question(animation=scene, text=text, figure=cube_pic(cube, n=n, max_px=110 if n < 4 else 125),
                     choices=choices, answer=ai, solution=sol, check=check)
 
 
@@ -329,7 +419,8 @@ def hidden_black(rng, harder):
                     (8 - hb, "count the hidden white cubes"), (19 - seen_black, "count the white cubes you can see")]
         truth = sum(cube[c] for c in HIDDEN)
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0, order="asc")
-    return Question(text=text, figure=cube_pic(cube), choices=choices, answer=ai, solution=sol,
+    scene = animate_hidden_colour(cube, ask_white)
+    return Question(animation=scene, text=text, figure=cube_pic(cube), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, truth))
 
 

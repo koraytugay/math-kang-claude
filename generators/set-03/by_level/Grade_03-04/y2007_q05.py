@@ -15,7 +15,9 @@ from reportlab.lib import colors
 from fractions import Fraction
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, text_choices, value_check, variant
+import math
+
+from kangaroo import Fig, Question, anim, numeric_choices, text_choices, value_check, variant
 from kangaroo.choices import number_in
 
 META = {
@@ -24,7 +26,7 @@ META = {
     "topics": ["arithmetic", "logic"],
     "keywords": ["working backwards", "chain of calculations"],
     "sticker": ("⏪", "Rewinder"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 NAMES = ["Emma", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -162,6 +164,67 @@ def _wrong_order(ops, end):
     return x
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+BACK = {"+": "-", "-": "+", "*": "/", "/": "*"}
+
+
+def animate_chain(start, ops, end, back=True, hide=None):
+    """Fill the clouds: from the start with the arrows, from the end with the opposite calculations.
+    hide: the arrow that has lost its number (then from both sides up to it)."""
+    n = len(ops)
+    vals = [start]
+    for op in ops:
+        vals.append(apply(vals[-1], op))
+    cw, gap = 3.0, 3.2
+    W = (n + 1) * cw + n * gap
+    sc = anim.Scene(W, 5.6, scale=min(30, 450 / W), margin=8)
+    mid = [i * (cw + gap) + cw / 2 for i in range(n + 1)]
+    known = {n} if hide is None and back else {0} if hide is None else {0, n}
+
+    def arrow(name, x0, x1, y, words, colour, size=17, up=1.0, o=1):
+        s = 1 if x1 > x0 else -1
+        head = [(x1, y), (x1 - s * 0.6, y + 0.42), (x1 - s * 0.6, y - 0.42)][::-s]
+        sc.actor(name, [anim.poly(anim.bar((x0, y), (x1 - s * 0.5, y), 0.16), head, fill=colour, width=0), anim.text((x0 + x1) / 2, y + up, words, size)], o=o)
+    for i, x in enumerate(mid):
+        sc.actor(f"c{i}", [anim.poly([(1.45 * math.cos(t / 20 * math.pi), 0.95 * math.sin(t / 20 * math.pi)) for t in range(40)], fill="#ffffff" if i in known else "#d5d5d5", width=1.4)], x=x, y=2.8)
+        sc.actor(f"v{i}", [anim.text(0, 0, vals[i], 20)], x=x, y=2.8, o=1 if i in known else 0)
+    for i, op in enumerate(ops):
+        a, b = mid[i] + cw / 2 + 0.15, mid[i + 1] - cw / 2 - 0.15
+        arrow(f"f{i}", a, b, 3.3, "?" if i == hide else label(op), "#e0402f" if i == hide else "#333333")
+        arrow(f"b{i}", b, a, 2.2, label((BACK[op[0]], op[1])), "#2f6fd0", up=-1.0, o=0)
+    show_ = lambda i: [anim.move(f"v{i}", o=1), anim.move(f"c{i}", f="#cfe8c9")]                                         # noqa: E731
+
+    def forth(i):
+        return f"{vals[i]} {label(ops[i])} = {vals[i + 1]}", [show_(i + 1)]
+
+    def undo_(i):
+        return f"{vals[i + 1]} {label((BACK[ops[i][0]], ops[i][1]))} = {vals[i]}", [[anim.move(f"b{i}", o=1)], show_(i)]
+    opposite = "Go backwards and do the opposite of every arrow (blue)"
+    if hide is None and not back:
+        for i in range(n):
+            say, ph = forth(i)
+            sc.step(f"{'Start on the left and follow the arrows' if i == 0 else 'The next arrow' if i < n - 1 else 'The last arrow'}: {say}.", *ph)
+        sc.step(f"The number at the end is {end}.")
+        return sc.data
+    if hide is None:
+        sc.step(f"We know only the last number, {end}. {opposite}.")
+        for i in range(n)[::-1]:
+            say, ph = undo_(i)
+            sc.step(f"The arrow says {label(ops[i])}. So go back with {label((BACK[ops[i][0]], ops[i][1]))}: {say}.", *ph)
+        sc.step(f"The first number was {start}. Check it with the arrows: {', '.join(map(str, vals))}. It works!")
+        return sc.data
+    sc.step("One arrow is not known (red). Find the number before it and the number after it.")
+    if hide:
+        done = [forth(i) for i in range(hide)]
+        sc.step(f"From the start, follow the arrows: {', then '.join(d[0] for d in done)}.", *[p for d in done for p in d[1]])
+    if hide < n - 1:
+        done = [undo_(i) for i in range(hide + 1, n)[::-1]]
+        sc.step(f"From the end, {opposite[0].lower() + opposite[1:]}: {', then '.join(d[0] for d in done)}.", *[p for d in done for p in d[1]])
+    sc.actor("new", [anim.rect(-1.4, -0.75, 2.8, 1.5, fill="#cfe8c9", width=1.2), anim.text(0, 0, label(ops[hide]), 18)], x=(mid[hide] + mid[hide + 1]) / 2, y=4.4, o=0)
+    sc.step(f"The red arrow must turn {vals[hide]} into {vals[hide + 1]}: {vals[hide]} {label(ops[hide])} = {vals[hide + 1]}.", [anim.move("new", o=1)])
+    return sc.data
+
+
 @variant(difficulty=1,
          key_idea="Start from the result and go backwards, doing the opposite of each step: + becomes −, ÷ becomes ×.")
 def favourite_number(rng, harder):
@@ -177,7 +240,8 @@ def favourite_number(rng, harder):
                 (_wrong_order(ops, end), "undo the steps starting from the first one"),
                 (end, "give the result instead of the start")] + _slips(ops, end)
     choices, ai = numeric_choices(start, mistakes, rng, lo=0)
-    return Question(text=text, figure=chain_pic(ops, last=str(end)), after_figure=after,
+    scene = animate_chain(start, ops, end)
+    return Question(animation=scene, text=text, figure=chain_pic(ops, last=str(end)), after_figure=after,
                     choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(number_in(choices[i]), ops) == end)
 
@@ -199,7 +263,8 @@ def forwards(rng, harder):
     mistakes = [(_wrong_order(ops, start), "do the opposite of each calculation"),
                 (start, "give the start number")] + _slips(ops, start, backwards=False)
     choices, ai = numeric_choices(end, mistakes, rng, lo=0)
-    return Question(text=text, figure=chain_pic(ops, first=str(start), dark_first=False),
+    scene = animate_chain(start, ops, end, back=False)
+    return Question(animation=scene, text=text, figure=chain_pic(ops, first=str(start), dark_first=False),
                     after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, run_exact(start, ops)))
 
@@ -220,7 +285,8 @@ def think_of_a_number(rng, harder):
                 (_wrong_order(ops, end), "undo the steps starting from the first one"),
                 (end, "give the result instead of the start")] + _slips(ops, end)
     choices, ai = numeric_choices(start, mistakes, rng, lo=0)
-    return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
+    scene = animate_chain(start, ops, end)
+    return Question(animation=scene, text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(number_in(choices[i]), ops) == end)
 
 
@@ -251,7 +317,8 @@ def missing_number(rng, harder):
                 (after_val // before if o in "+-" and before and after_val % before == 0 else -1, "find how many times, not how much bigger"),
                 (after_val + before, "add the numbers before and after the hidden arrow")]
     choices, ai = numeric_choices(k, mistakes, rng, lo=1)
-    return Question(text=text, figure=chain_pic(ops, first=str(start), last=str(end), dark_first=False,
+    scene = animate_chain(start, ops, end, hide=h)
+    return Question(animation=scene, text=text, figure=chain_pic(ops, first=str(start), last=str(end), dark_first=False,
                                                 hide=h, hide_number=True),
                     after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(start, ops[:h] + [(o, number_in(choices[i]))] + ops[h + 1:]) == end)
@@ -292,6 +359,7 @@ def which_operation(rng, harder):
     before = _run(start, ops[:h])
     sol = (f"Before that arrow we have {before}; working back from {end}, after it we need "
            f"{apply(before, ops[h])}. Only {label(ops[h])} turns {before} into {apply(before, ops[h])}.")
-    return Question(text=text, figure=chain_pic(ops, first=str(start), last=str(end), dark_first=False, hide=h),
+    scene = animate_chain(start, ops, end, hide=h)
+    return Question(animation=scene, text=text, figure=chain_pic(ops, first=str(start), last=str(end), dark_first=False, hide=h),
                     after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: run_exact(start, ops[:h] + [{label(c): c for c in cands}[choices[i]]] + ops[h + 1:]) == end)

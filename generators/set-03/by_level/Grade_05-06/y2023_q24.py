@@ -25,7 +25,7 @@ Grade 5-6 question for grade 4 kids: no step is harder than the original (parent
 from functools import reduce
 from math import gcd
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import numeric_choices, value_check
 
 META = {
@@ -36,7 +36,7 @@ META = {
     "keywords": ["stakes on a track", "equal sections", "longest length that fits"],
     "sticker": ("🚧", "Track marker"),   # earned when this skill is solid (website)
     "rungs": ("easier", "easier", "aligned", "aligned"),
-    "version": 1,
+    "version": 2,
 }
 
 WORDS = {2: "Two", 3: "Three", 4: "Four", 5: "Five"}
@@ -120,6 +120,61 @@ def add_mistakes(parts, d):
     return [(v, lab) for v, lab in mist if v >= 0 and v != right]
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_track(parts, d, ask, given=False):
+    """Find the length that fits into every section (or take the given one), then put the stakes.
+    ask: add | all | length."""
+    total, small, have = sum(parts), min(parts), len(parts) + 1
+    s = 440 / total
+    sc = anim.Scene(total, 92 / s, scale=s, margin=14)
+    px = lambda v: v / s                                                                                                # noqa: E731
+    y, starts = px(34), [sum(parts[:i]) for i in range(len(parts))]
+    sc.actor("line", [anim.poly(anim.bar((0, y), (total, y), px(3)), fill="#444", width=0)])
+    for i, (x, p) in enumerate(zip(starts, parts)):
+        sc.actor(f"m{i}", [anim.text(0, 0, f"{p} m", 17)], x=x + p / 2, y=px(8))
+
+    def tiles(name, c):
+        """Pieces of c m along every section; what does not fit is red."""
+        out = []
+        for i, (x, p) in enumerate(zip(starts, parts)):
+            for k in range(p // c):
+                out.append(sc.actor(f"{name}{i}_{k}", [anim.rect(0, 0, c, px(14), fill="#ffd08a" if k % 2 == 0 else "#bcd8f8", width=1)], x=x + k * c, y=y, o=0))
+            if p % c:
+                out.append(sc.actor(f"{name}{i}_r", [anim.rect(0, 0, p % c, px(14), fill="#e0402f", width=1)], x=x + p - p % c, y=y, o=0))
+        return out
+    longer = [c for c in range(d + 1, small + 1) if small % c == 0]
+    tries = [] if given else sorted({longer[0], longer[-1]}, reverse=True) if longer else []
+    packs = {c: tiles(f"t{c}_", c) for c in [*tries, d]}
+    new = [x for i, p in enumerate(parts) for x in range(starts[i] + d, starts[i] + p, d)]
+    stake = lambda x, c: [anim.rect(x - px(2.5), y, px(5), px(46), fill=c, width=0.8)]                                   # noqa: E731
+    for x in new:
+        sc.actor(f"n{x}", stake(0, "#f08a24"), x=x, y=px(26), o=0)
+    for x in [*starts, total]:
+        sc.actor(f"s{x}", stake(0, "#222222"), x=x)
+    lens = ", ".join(f"{p} m" for p in parts[:-1]) + (" and " if len(parts) > 1 else "") + f"{parts[-1]} m"
+    before = None
+    if given:
+        sc.step(f"The track is {total} m long. {have} stakes are there already (black).")
+    else:
+        sc.step(f"One length must fit exactly into {lens}. The longer it is, the fewer stakes you need.")
+    for c in tries:
+        bad = next(p for p in parts if p % c)
+        sc.step(f"{'Try' if before is None else 'Next try:'} {c} m. It fits into {small} m, but not into {bad} m: something is left over (red).",
+                ([anim.move(before, o=0)] if before else []) + [anim.move(packs[c], o=1)])
+        before = packs[c]
+    fit = ", ".join(f"{p} = {p // d} × {d}" for p in parts)
+    sc.step((f"Cut it into pieces of {d} m" if given else f"Now {d} m: it fits everywhere" if tries else f"The shortest section is {d} m, and {d} m fits everywhere") + f": {fit}.",
+            ([anim.move(before, o=0)] if before else []) + [anim.move(packs[d], o=1)])
+    if ask == "length":
+        sc.step(f"So the longest length is {d} m.")
+        return sc.data
+    sc.step("Put a new stake (orange) wherever two pieces meet and there is no stake yet.", *[[anim.move(f"n{x}", o=1, y=0)] for x in new], ms=max(200, min(600, 5000 // len(new))))
+    secs = total // d
+    say = f"{total} ÷ {d} = {secs} pieces. There is always one more stake than pieces: {secs + 1} stakes."
+    sc.step(say + (f" {have} were there already: {secs + 1} - {have} = {secs + 1 - have} new ones." if ask == "add" else ""))
+    return sc.data
+
+
 # ---------------------------------------------------------------- variants
 @variant(difficulty=1,
          key_idea="A stake goes at the end of every small section, but the last one is already there.")
@@ -140,7 +195,8 @@ def one_section(rng, harder):
             f"into sections of {d} m.\n\nHow many stakes should he add?")
     sol = (f"{d * k} m ÷ {d} m = {k} sections. {k} sections need {k + 1} stakes (one more than the sections), "
            f"and 2 are already there: {k + 1} − 2 = {right}.")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, d, "add", given=True)
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, stakes_for(parts, d)))
 
 
@@ -157,7 +213,8 @@ def two_given(rng, harder):
             "How many stakes should he add?")
     sol = (f"{total} m ÷ {d} m = {total // d} sections, which need {total // d + 1} stakes. "
            f"3 are already there: {total // d + 1} − 3 = {right}.")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, d, "add", given=True)
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, stakes_for(parts, d)))
 
 
@@ -179,7 +236,8 @@ def longest_length(rng, harder):
             "length.\n\nWhat is the longest length these equal sections can have?")
     sol = (f"The length must fit exactly into {', '.join(f'{p} m' for p in parts[:-1])} and {parts[-1]} m. "
            f"The longest one that does is {g} m ({', '.join(f'{p} = {p // g} × {g}' for p in parts)}).")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, g, "length")
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, best(parts)[2]))
 
 
@@ -195,7 +253,8 @@ def two_sections(rng, harder):
             "divided into sections of equal length?")
     sol = (f"The longest length that fits into {parts[0]} m and {parts[1]} m is {g} m. {total} ÷ {g} = "
            f"{total // g} sections need {total // g + 1} stakes; 3 are already there: {right}.")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, g, "add")
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, best(parts)[0]))
 
 
@@ -216,7 +275,8 @@ def contest(rng, harder):
     sol = (f"The longest length that fits into {parts[0]}, {parts[1]} and {parts[2]} m is {g} m. "
            f"{total} ÷ {g} = {total // g} sections need {total // g + 1} stakes (one more than the sections). "
            f"4 are already there: {total // g + 1} − 4 = {right}.")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, g, "add")
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, best(parts)[0]))
 
 
@@ -242,5 +302,6 @@ def all_stakes(rng, harder):
             "already there?")
     sol = (f"The longest length that fits into {parts[0]}, {parts[1]} and {parts[2]} m is {g} m. "
            f"{total} ÷ {g} = {total // g} sections, and there is one more stake than sections: {right}.")
-    return Question(text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
+    scene = animate_track(parts, g, "all")
+    return Question(animation=scene, text=text, figure=track(parts), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, best(parts)[1]))
