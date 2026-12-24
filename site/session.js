@@ -52,6 +52,7 @@ function answerCard(a, g, q) {
         : a.second_try ? ["Wrong, then right on the second try", "kt-badge--soft-warning"]
         : a.second_try === false ? ["Wrong twice", "kt-badge--soft-danger"] : ["Wrong", "kt-badge--soft-danger"];
     head.append(el("span", `kt-badge ${cls}`, label));
+    if (a.hinted && a.chosen >= 0) head.append(el("span", "kt-badge kt-badge--soft-info", "Used a hint"));   // a skip always shows it
     if (a.seconds != null) head.append(el("span", "kt-text-secondary", `${a.seconds} s`));
     card.append(head);
     if (!q) {

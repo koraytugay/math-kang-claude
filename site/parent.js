@@ -182,8 +182,8 @@ document.addEventListener("visibilitychange", () => refreshSessions().catch((e) 
 
 // ------------------------------------------------------------------ studying together
 // "Studied together" is saved in the study_notes table (db/003_study_notes.sql): kind 'studied', ref = question id.
-// It also leaves a 'retry' note for the skill: the child's next session asks that skill in its first 3
-// questions, until the child has answered one (site/practice.js, smart.js planSkills). Undo sets done_at.
+// It also leaves a 'retry' note for the skill: the child's next sessions ask that skill in their first 3
+// questions, until it was answered right on two different days (practice.js, smart.js studiedProgress). Undo sets done_at.
 let sqlFn = null;
 async function sql() {
     if (!sqlFn) {
@@ -212,7 +212,7 @@ function studyItems(real, states, studied, removed) {
         .filter((a) => !removed.has(a.id) && status(states.get(a.gen))[0] !== "Solid")
         .map((a) => ({
             a, studied: studied.has(a.id),
-            learned: real.find((b) => b.gen === a.gen && b.correct && new Date(b.at) > new Date(a.at)
+            learned: real.find((b) => b.gen === a.gen && b.correct && !b.hinted && new Date(b.at) > new Date(a.at)
                 && !isGuess(b.difficulty, b.seconds)),
         }));
 }
@@ -263,7 +263,7 @@ function bigger(container, factor) {
 
 /**
  * One question as the child saw it, to solve together: no answer and no pick shown. Pick an option and
- * "Check", or "Show answer"; then the solution. learned: a later right answer of the same skill.
+ * "Check", "Show hint" (the hint the child gets), or "Show answer"; then the solution. learned: a later right answer of the same skill.
  */
 function studyCard(k, a, g, q, studied, learned) {
     const card = el("div", "kt-card kt-card--padded kt-stack mk-card");
@@ -274,6 +274,7 @@ function studyCard(k, a, g, q, studied, learned) {
     if (a.chosen < 0) head.append(el("span", "kt-badge kt-badge--orange", "Skipped"));
     else head.append(el("span", a.second_try ? "kt-badge kt-badge--soft-warning" : "kt-badge kt-badge--soft-danger",
         a.second_try ? "Wrong, then right on the second try" : a.second_try === false ? "Wrong twice" : "Wrong"));
+    if (a.hinted && a.chosen >= 0) head.append(el("span", "kt-badge kt-badge--soft-info", "Used a hint"));
     if (learned) head.append(el("span", "kt-badge kt-badge--soft-success", `Got a similar one right on ${day(learned.at)}`));
     card.append(head);
     if (!q) {
@@ -331,9 +332,17 @@ function studyCard(k, a, g, q, studied, learned) {
             note.hidden = false;
         };
         reveal.onclick = () => finish(`The answer is ${LETTER[q.answer]}.`, "kt-alert--info");
+        // the same hint the child gets from "Give me a hint" and the first click on Skip (practice.js hintOf)
+        const idea = q.key_idea || g?.skill;
+        const hint = el("div", "kt-alert kt-alert--info");
+        hint.hidden = true;
+        hint.innerHTML = `<div class="kt-alert__title">Hint</div>${idea}`;
+        const hintBtn = el("button", "kt-btn", "Show hint");
+        hintBtn.type = "button";
+        hintBtn.onclick = () => { hint.hidden = !hint.hidden; hintBtn.textContent = hint.hidden ? "Show hint" : "Hide hint"; };
         const tools = el("div", "kt-cluster");
-        tools.append(check, reveal);
-        card.append(tools, note);
+        tools.append(check, ...(idea ? [hintBtn] : []), reveal);
+        card.append(hint, tools, note);
     }
     const btn = learned ? null : el("button", studied ? "kt-btn" : "kt-btn", studied ? "Undo - study again" : "Studied together");
     if (btn) btn.type = "button";

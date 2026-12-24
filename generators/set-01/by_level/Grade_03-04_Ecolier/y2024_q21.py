@@ -25,7 +25,7 @@ META = {
     "topics": ["logic", "counting", "spatial"],
     "keywords": ["frogs jumping", "rows and columns"],
     "sticker": ("🐸", "Frog jumper"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 ORIGINAL = frozenset({(0, 0), (0, 2), (1, 0), (1, 1), (2, 1), (2, 2)})   # (row, column), row 0 = top
@@ -229,7 +229,7 @@ def which_picture(rng, harder):
 
 
 @variant(difficulty=3,
-         key_idea="Any jump takes a frog out of one row or column and puts it into another, so one frog alone can never keep them all right.")
+         key_idea="Try one jump, then count the frogs again in the row or column it left and in the one it came to.")
 def one_frog_trick(rng, harder):
     """Only one frog jumps and the rows/columns must still have k each: impossible."""
     n, k, F = _setup(rng, harder)

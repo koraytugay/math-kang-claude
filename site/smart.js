@@ -9,10 +9,12 @@
 // After a week without practice the score fades about 10% per week, so forgotten skills come back.
 // STATUS: needs work (< 15 and at least one real mistake) / getting there / solid (>= 60 and 3+ right
 // answers, so one lucky easy answer never makes a skill solid). Only the parent page shows these words.
-// WEIGHT (how often a skill shows up): MIN_WEIGHT + (100 - score) / 9, a little more when it has not been
-// seen for a while; untried skills 6. Every right answer lowers it, every wrong one raises it. A skill the
-// child has mastered gets ~30 times less often than a weak one, but never zero (and a few "review" places in
-// every session go to solid skills, see planSkills).
+// HINT: right on the first try after "Give me a hint" is a small success: +5, and the rung does not move.
+// WHICH SKILLS come up (planSkills) is a random draw with these chances (parent, 2026-12-24):
+//   missed last time (wrong or skipped) -> often, until answered right; not tried yet -> often, newly added
+//   skills most; in between -> now and then, less as the score grows; mastered (RUN_MASTERED clean right
+//   answers in a row) -> rare: rests 2 weeks, then a month, then two months. Never zero.
+//   Skills studied with the parent come first (studiedProgress).
 // RUNG (which questions): how hard a question is compared with the ORIGINAL contest question it comes from:
 // easier / aligned / harder (generator META["rungs"] rates our four steps, see kangaroo/registry.py).
 // Every skill starts at ALIGNED; right -> one rung up next time, wrong -> one rung down. A quick guess does
@@ -21,7 +23,9 @@ const DAY = 864e5;
 const LEVELS = [[1, false], [2, false], [3, false], [3, true]];     // [difficulty, harder]
 const RIGHT_POINTS = [15, 20, 25, 30];                               // by level of the question answered
 const WRONG_POINTS = -20, SMALL_POINTS = 5, FADE_PER_WEEK = 0.9;
-const NEEDS_WORK = 15, SOLID = 60, SOLID_RIGHTS = 3, NEW_WEIGHT = 6, MIN_WEIGHT = 0.4;
+const NEEDS_WORK = 15, SOLID = 60, SOLID_RIGHTS = 3, NEW_WEIGHT = 9;
+const MISSED_WEIGHT = 14, RESTING_WEIGHT = 0.05, DUE_WEIGHT = 3;
+const RUN_MASTERED = 3, REST_DAYS = [14, 30, 60];       // days of rest after 3, 4, 5+ clean right answers in a row
 const RUNG_NAMES = ["Easier", "Aligned", "Harder"], START_RUNG = 1, TOP_RUNG = 2;
 const DEFAULT_RUNGS = [1, 1, 2, 2];
 // the rungs of each skill's four steps (from bank/index.json); set once the index is loaded
@@ -37,6 +41,8 @@ const rungOf = (gen, difficulty, harder, variant) =>
 const MIN_SECONDS = { 1: 4, 2: 6, 3: 8 };
 const isGuess = (difficulty, seconds) => seconds != null && seconds < (MIN_SECONDS[difficulty] ?? 4);
 const levelOf = (difficulty, harder) => Math.max(0, LEVELS.findIndex(([d, h]) => d === difficulty && h === !!harder));
+/** A right first try that shows the child knows it: no hint, not a quick guess. */
+const isClean = (a) => a.correct && !a.hinted && !isGuess(a.difficulty, a.seconds);
 const fade = (score, fromMs, toMs) => score * Math.pow(FADE_PER_WEEK, Math.max(0, toMs - fromMs - 7 * DAY) / (7 * DAY));
 
 function skillStates(attempts, now = Date.now()) {
@@ -46,18 +52,25 @@ function skillStates(attempts, now = Date.now()) {
     for (const a of inTime) {
         if (a.variant?.startsWith("warmup:")) continue;   // warm-ups never change the plan
         const t = new Date(a.at).getTime();
-        const s = states.get(a.gen) || { score: 0, level: START_RUNG, last: t, tries: 0, rights: 0, wrongs: 0, stuck: 0 };
+        const s = states.get(a.gen) || { score: 0, level: START_RUNG, last: t, tries: 0, rights: 0, wrongs: 0, stuck: 0,
+            missed: false, run: 0, runReal: 0 };
         s.score = fade(s.score, s.last, t);
         s.tries++;
         s.last = t;
         if (a.correct) {
-            const guess = isGuess(a.difficulty, a.seconds);
-            s.score += guess ? SMALL_POINTS : RIGHT_POINTS[levelOf(a.difficulty, a.harder)];
-            if (!guess) { s.level = Math.min(TOP_RUNG, s.level + 1); s.rights++; }
+            const clean = isClean(a);
+            s.score += clean ? RIGHT_POINTS[levelOf(a.difficulty, a.harder)] : SMALL_POINTS;
+            if (clean) {
+                s.level = Math.min(TOP_RUNG, s.level + 1); s.rights++;
+                s.missed = false;                             // a hint or a guess does not settle a missed skill
+                s.run++;
+                if (rungOf(a.gen, a.difficulty, a.harder, a.variant) >= START_RUNG) s.runReal++;
+            }
             s.stuck = 0;
         } else {
             s.score += a.second_try ? SMALL_POINTS : WRONG_POINTS;
             s.wrongs++;
+            s.missed = true; s.run = 0; s.runReal = 0;
             s.level = Math.max(0, s.level - 1);               // one rung easier
             s.stuck++;                                       // wrong in a row: 2+ means warm-ups first
         }
@@ -73,28 +86,54 @@ function skillStates(attempts, now = Date.now()) {
         // "needs work" only after real mistakes (a lucky or quick answer alone is just "getting there")
         s.status = s.score < NEEDS_WORK && s.wrongs > 0 ? "needs work"
             : s.score >= SOLID && s.rights >= SOLID_RIGHTS ? "solid" : "getting there";
-        const weeksAway = (now - s.last) / (7 * DAY);
-        s.weight = MIN_WEIGHT + (100 - s.score) / 9 + Math.min(2, weeksAway);   // long unseen: a little more often
+        const daysAway = (now - s.last) / DAY;
+        // mastered: right again and again, and not only on easier questions
+        s.mastered = s.run >= RUN_MASTERED && s.runReal >= 2;
+        s.rest = s.mastered ? REST_DAYS[Math.min(s.run - RUN_MASTERED, REST_DAYS.length - 1)] : 0;
+        s.weight = s.missed ? MISSED_WEIGHT
+            : s.mastered ? (daysAway < s.rest ? RESTING_WEIGHT : DUE_WEIGHT)
+            : 2 + (100 - s.score) / 25 + Math.min(2, daysAway / 7);       // long unseen: a little more often
     }
     return states;
 }
 
 const shuffle = (xs) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
-// Questions added to the pool recently are the ones the kids struggled with lately: up to 3 times as often,
+// Questions added to the pool recently are the ones the kids struggled with lately: up to twice as often,
 // fading to normal over NEW_IN_POOL_DAYS days (g.added = when the generator was added, from bank/index.json).
-// Never below normal: an old skill is still asked now and then. A new skill the child has never tried also
-// gets a place in the next session (NEW_SLOTS), so it is not left to chance.
-const NEW_IN_POOL_DAYS = 21, NEW_BOOST = 3, NEW_SLOTS = 2, REVIEW_EVERY = 8;
-const isNewInPool = (g, now = Date.now()) => g.added && now - g.added < NEW_IN_POOL_DAYS * DAY;
+// NEW_SHARE of every batch is kept for skills the child has never tried, so new skills never have to wait.
+const NEW_IN_POOL_DAYS = 21, NEW_BOOST = 2, NEW_SHARE = 0.3, MISSED_SHARE = 0.4;
 const poolBoost = (g, now = Date.now()) => g.added ? 1 + (NEW_BOOST - 1) * Math.max(0, 1 - (now - g.added) / (NEW_IN_POOL_DAYS * DAY)) : 1;
 // A skill answered in the last RECENT_MINUTES (the session just before) is left out, so a second session
 // started right after the first one practises other skills; such skills come back only to fill up.
 const RECENT_MINUTES = 30, RECENT_FACTOR = 0.05;
 const justPractised = (states, g, now = Date.now()) => (states.get(g.key)?.last ?? 0) > now - RECENT_MINUTES * 60e3;
-const weightOf = (states, g) => (states.get(g.key)?.weight ?? NEW_WEIGHT) * poolBoost(g)
-    * (justPractised(states, g) ? RECENT_FACTOR : 1);
-const isWeak = (states, g) => states.get(g.key)?.status === "needs work";
-const isStrong = (states, g) => (states.get(g.key)?.score ?? 0) >= 30;
+const weightOf = (states, g) => (states.get(g.key)?.weight ?? NEW_WEIGHT)
+    * (states.get(g.key)?.mastered ? 1 : poolBoost(g)) * (justPractised(states, g) ? RECENT_FACTOR : 1);
+const isWeak = (states, g) => { const s = states.get(g.key); return !!s && (s.missed || s.status === "needs work"); };
+const isStrong = (states, g) => !isWeak(states, g) && (states.get(g.key)?.score ?? 0) >= 30;
+
+// "Studied together" (parent page): the skill comes first in the child's sessions until it was answered right
+// (clean: first try, no hint, no guess) on STUDIED_DAYS different days. days: how many so far; today: one is today.
+const STUDIED_DAYS = 2;
+function studiedProgress(attempts, gen, since, now = Date.now()) {
+    const dayOf = (t) => new Date(t).toDateString();
+    const days = new Set(attempts.filter((a) => a.gen === gen && !a.variant?.startsWith("warmup:") && isClean(a)
+        && new Date(a.at) > new Date(since)).map((a) => dayOf(a.at)));
+    return { days: days.size, today: days.has(dayOf(now)), done: days.size >= STUDIED_DAYS };
+}
+
+// EASY QUESTIONS, for morale (two open every session, one follows a miss): any skill the child knows, picked at
+// random, not seen for EASY_REST_DAYS, so they never feel like the same few. Mastered skills first (this is also
+// their rare check); when there are fewer than EASY_CHOICE of those, skills answered right last time join in.
+const EASY_REST_DAYS = 14, EASY_CHOICE = 8;
+function easySkills(gens, states, avoid = new Set(), now = Date.now()) {
+    const known = gens.filter((g) => !avoid.has(g.key) && states.has(g.key) && !isWeak(states, g));
+    const rested = known.filter((g) => now - states.get(g.key).last >= EASY_REST_DAYS * DAY);
+    const best = rested.filter((g) => states.get(g.key).mastered || states.get(g.key).everSolid);
+    if (best.length >= EASY_CHOICE) return best;
+    if (rested.length) return rested;
+    return [...known].sort((a, b) => states.get(a.key).last - states.get(b.key).last).slice(0, EASY_CHOICE);
+}
 
 /** Pick n items without putting one back, each with chance proportional to its weight. */
 function weightedSample(items, weight, n) {
@@ -109,32 +148,23 @@ function weightedSample(items, weight, n) {
 }
 
 /**
- * The skills for one session, in the order to ask them. Weak skills come up most often, but the session
- * stays encouraging: at most 3 "needs work" skills, never two of them in a row, it starts and ends with a
- * skill the child is good at (when there is one), and a weak skill may come back once in the same session.
+ * The skills for one batch of n questions, in the order to ask them: a random draw by weight (see the top), with
+ * places kept for skills never tried (NEW_SHARE) and for skills missed last time (at most MISSED_SHARE, so the
+ * session stays encouraging). Two missed skills never follow each other, and a batch starts and ends with a
+ * skill the child is good at (when there is one).
  */
-const MAX_WEAK = 3;
 function planSkills(gens, states, n, retries = []) {
-    // Reserved places: new skills the child has never tried (so a new question is not left to chance) and a
-    // few "review" places for skills the child already knows (so nothing is ever forgotten about).
-    const untriedNew = gens.filter((g) => isNewInPool(g) && !states.has(g.key));
-    const newPicks = weightedSample(untriedNew, (g) => poolBoost(g), Math.min(NEW_SLOTS, Math.floor(n / 4)));
-    const solids = gens.filter((g) => states.get(g.key)?.status === "solid" && !justPractised(states, g));
-    const reviewPicks = shuffle([...solids]).slice(0, Math.floor(n / REVIEW_EVERY));
-    const reserved = [...newPicks, ...reviewPicks];
-    const open = gens.filter((g) => !reserved.includes(g));
-    const room = n - reserved.length;
-    // weak skills just practised wait for a later session (they stay in `rest` with a tiny weight)
-    const weak = open.filter((g) => isWeak(states, g) && !justPractised(states, g));
-    const rest = open.filter((g) => !weak.includes(g));
-    const pickedWeak = weightedSample(weak, (g) => weightOf(states, g), Math.min(MAX_WEAK, room));
-    // skills from the session just before only when there are not enough others
-    const restFresh = rest.filter((g) => !justPractised(states, g)), restRecent = rest.filter((g) => justPractised(states, g));
-    const pickedRest = weightedSample(restFresh, (g) => weightOf(states, g), room - pickedWeak.length);
-    pickedRest.push(...weightedSample(restRecent, (g) => weightOf(states, g), room - pickedWeak.length - pickedRest.length));
-    // A weak skill may come twice (a second, different question), if there is room.
-    const plan = [...pickedWeak, ...reserved, ...pickedRest];
-    for (const g of pickedWeak) if (plan.length < n && !justPractised(states, g)) plan.push(g);
+    const weight = (g) => weightOf(states, g);
+    const untried = weightedSample(gens.filter((g) => !states.has(g.key)), weight, Math.round(n * NEW_SHARE));
+    const weak = gens.filter((g) => isWeak(states, g) && !justPractised(states, g));
+    const pickedWeak = weightedSample(weak, weight, Math.round(n * MISSED_SHARE));
+    // the other missed skills wait for the next batch; skills from the session just before only fill up
+    const rest = gens.filter((g) => !untried.includes(g) && !isWeak(states, g));
+    const room = n - untried.length - pickedWeak.length;
+    const pickedRest = weightedSample(rest.filter((g) => !justPractised(states, g)), weight, room);
+    const left = gens.filter((g) => ![...untried, ...pickedWeak, ...pickedRest].includes(g));
+    pickedRest.push(...weightedSample(left, weight, room - pickedRest.length));
+    const plan = [...pickedWeak, ...untried, ...pickedRest];
     while (plan.length < n && gens.length) plan.push(gens[Math.floor(Math.random() * gens.length)]);
 
     // Order (by position in the plan): a confident start and finish, weak ones spread out in the middle.
@@ -178,8 +208,12 @@ async function fetchLastEnd(dbUrl, profileId) {
 
 async function fetchAttempts(dbUrl, profileId) {
     const m = await import("https://cdn.jsdelivr.net/npm/@neondatabase/serverless@1.2.0/+esm");
-    const sql = m.neon(dbUrl, { disableWarningInBrowsers: true });
-    return sql`select question_id as id, gen, variant, difficulty, harder, chosen, correct, second_try, seconds,
-                      created_at as at
-               from attempts where profile_id = ${profileId} order by created_at, id`;
+    return selectAttempts(m.neon(dbUrl, { disableWarningInBrowsers: true }), profileId);
 }
+/** hinted: the child used a hint; practice.js saves it as a 'hint' study note with the answer's question and time. */
+const selectAttempts = (sql, profileId) =>
+    sql`select a.question_id as id, a.gen, a.variant, a.difficulty, a.harder, a.chosen, a.correct, a.second_try,
+               a.seconds, a.created_at as at,
+               exists (select 1 from study_notes n where n.profile_id = a.profile_id and n.kind = 'hint'
+                       and n.ref = a.question_id and n.created_at = a.created_at) as hinted
+        from attempts a where a.profile_id = ${profileId} order by a.created_at, a.id`;

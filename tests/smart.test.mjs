@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const src = readFileSync(fileURLToPath(new URL("../site/smart.js", import.meta.url)), "utf8");
-const { skillStates, planSkills, setRungs, rungOf, DAY } = vm.runInNewContext(
-    src + "\n({ skillStates, planSkills, setRungs, rungOf, DAY })", { console });
+const { skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, DAY } = vm.runInNewContext(
+    src + "\n({ skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, DAY })", { console });
 
 const T0 = Date.parse("2026-11-01T10:00:00Z");
 // one answer; defaults: a right Part A answer in 20 seconds
@@ -143,4 +143,60 @@ test("planSkills: with one owed skill, place 1 stays a different skill (the chil
         const owed = [gens[7]];
         assert.notEqual(planSkills(gens, states, 10, owed)[0], gens[7]);
     }
+});
+
+// ---------------------------------------------------------------- hints, mastered skills, studied, easy questions
+test("right after a hint: +5, the rung does not move, and a missed skill stays missed", () => {
+    const s = state([ans({ correct: false }), ans({ hinted: true, at: at(1) })], T0 + DAY);
+    assert.equal(s.score, 5);
+    assert.equal(s.level, 0);
+    assert.equal(s.rights, 0);
+    assert.equal(s.missed, true);
+    assert.equal(state([ans({ correct: false }), ans({ at: at(1) })], T0 + DAY).missed, false);
+});
+
+test("mastered skills rest 14, 30, then 60 days, then are due again; a miss ends it", () => {
+    const run = (n) => Array.from({ length: n }, (_, i) => ans({ difficulty: 3, at: at(i) }));
+    for (const [n, days] of [[3, 14], [4, 30], [5, 60], [9, 60]]) {
+        const lastAt = T0 + (n - 1) * DAY;
+        assert.equal(state(run(n), lastAt).rest, days);
+        assert.ok(state(run(n), lastAt + (days - 1) * DAY).weight < 0.1);
+        assert.ok(state(run(n), lastAt + (days + 1) * DAY).weight > 1);
+    }
+    assert.equal(state([...run(5), ans({ correct: false, at: at(6) })], T0 + 6 * DAY).mastered, false);
+});
+
+test("studied skills: settled after clean right answers on two different days", () => {
+    const since = at(0), day = (d, o) => ans({ at: at(d), ...o });
+    const done = (list) => studiedProgress(list, "g1", since, T0 + 9 * DAY).done;
+    assert.equal(done([day(1), ans({ at: at(1, 5) })]), false);            // twice on one day
+    assert.equal(done([day(1), day(2, { hinted: true })]), false);         // a hint does not count
+    assert.equal(done([day(-2), day(1)]), false);                          // before it was studied
+    assert.equal(done([day(1), day(2, { correct: false }), day(3)]), true);
+    assert.equal(studiedProgress([day(1)], "g1", since, T0 + DAY).today, true);
+});
+
+test("planSkills: skills never tried always get places, missed ones come often, resting ones almost never", () => {
+    const attempts = [
+        ...gens.slice(0, 5).flatMap((g, i) => weakAnswers(g.key, i)),
+        ...gens.slice(5, 20).flatMap((g) => rightAnswers(g.key)),
+    ];
+    const states = skillStates(attempts, T0 + 2 * DAY);
+    let resting = 0;
+    for (let run = 0; run < 200; run++) {
+        const plan = planSkills(gens, states, 10);
+        assert.ok(plan.filter((g) => !states.has(g.key)).length >= 3);
+        assert.equal(plan.filter((g) => states.get(g.key)?.missed).length, 4);
+        resting += plan.filter((g) => states.get(g.key)?.mastered).length;
+    }
+    assert.ok(resting / 200 < 1, `${resting / 200} resting skills per batch`);
+});
+
+test("easySkills: known skills not seen for two weeks, never missed ones", () => {
+    const attempts = [
+        weakAnswers("s0", 0), ...gens.slice(1, 12).flatMap((g) => rightAnswers(g.key)),
+        ...rightAnswers("s1").map((a) => ({ ...a, at: at(20) })),
+    ];
+    const pool = easySkills(gens, skillStates(attempts, T0 + 21 * DAY), new Set(["s2"]), T0 + 21 * DAY).map((g) => g.key);
+    assert.deepEqual([...pool].sort(), gens.slice(3, 12).map((g) => g.key).sort());
 });

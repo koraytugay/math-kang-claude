@@ -21,7 +21,7 @@ META = {
     "topics": ["geometry", "perimeter"],
     "keywords": ["perimeter", "cutting rectangles"],
     "sticker": ("✂️", "Perimeter pro"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 # square vertex names (top-left, top-right, bottom-right, bottom-left) + cut points (top, bottom)
@@ -145,7 +145,7 @@ def pieces_total(rng, harder):
 
 
 @variant(difficulty=2, rungs=("easier", "aligned"),
-         key_idea="When a square is cut off a corner, the two new edges are as long as the two bits of edge that were cut away, so the perimeter stays the same.")
+         key_idea="Go round the edge with your finger: compare the two new edges with the two bits of edge that were cut away.")
 def corner_cut(rng, harder):
     """Cutting a square from a corner does not change the perimeter."""
     a = rng.randint(8, 20) if harder else rng.randint(6, 12)
@@ -177,7 +177,7 @@ def corner_cut(rng, harder):
 
 
 @variant(difficulty=3, rungs=("aligned", "harder"),
-         key_idea="A notch in the middle of a side keeps the length across but adds its two sides, so the perimeter grows by two depths.")
+         key_idea="Go round the edge with your finger: compare every new edge of the notch with the bit of edge that was cut away.")
 def notch(rng, harder):
     """A notch in the middle of a side DOES increase the perimeter (by 2 × depth)."""
     a = rng.randint(10, 24) if harder else rng.randint(8, 14)

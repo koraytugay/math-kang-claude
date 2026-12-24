@@ -72,7 +72,8 @@ Answer with this short list, in plain words:
      mistakes, so `numeric_choices` needs no fillers).
    - **Key idea (required):** `@variant(difficulty=..., key_idea="...")` - one sentence to the child: the method
      to remember for this variant, never the calculation or the answer. The practice site shows it (with the
-     mistake label) after a second wrong pick, instead of the answer.
+     mistake label) after a second wrong pick, instead of the answer, and as the hint ("Give me a hint", Skip)
+     before any answer: so it must help to start and never give away the result or the key step.
    - Draw figures with `kangaroo.Fig` (vector, Times font, `max_px` ~90–120). Figures must be unambiguous and roughly to scale.
    - Solutions: 1–3 short sentences a parent can explain from.
    - **Answer check (required):** set `Question.check` — a function `i -> bool` saying whether option

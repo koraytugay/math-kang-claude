@@ -19,7 +19,7 @@ META = {
     "topics": ["counting", "spatial", "geometry"],
     "keywords": ["painted cube", "cube counting"],
     "sticker": ("🖌️", "Cube painter"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 WORD = {0: "no", 1: "exactly 1", 2: "exactly 2", 3: "exactly 3"}
@@ -70,7 +70,7 @@ def two_faces(rng, harder):
 
 
 @variant(difficulty=1, rungs=("easier", "easier"),
-         key_idea="Only the corner cubes have 3 painted faces, and every cube has 8 corners, however big it is.")
+         key_idea="Think where a small cube must sit to have paint on 3 of its faces, then count those places on the big cube.")
 def always_eight(rng, harder):
     """Three painted faces: always the 8 corners, whatever the size."""
     n = rng.choice([5, 6, 8, 10]) if harder else rng.choice([3, 4, 5])

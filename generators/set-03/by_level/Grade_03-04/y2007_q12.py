@@ -20,7 +20,7 @@ META = {
     "topics": ["time", "logic"],
     "keywords": ["dates", "birthdays"],
     "sticker": ("🎂", "Date keeper"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -215,7 +215,7 @@ def age_on_day(rng, harder):
 
 
 @variant(difficulty=3,
-         key_idea="Midnight on December 31 starts a new day and a new year, so a few minutes can change both.")
+         key_idea="Count the minutes up to midnight first, then ask what changes at midnight: the day, the month, the year?")
 def new_year_twins(rng, harder):
     """Twins born on either side of midnight on New Year's Eve."""
     a, b = rng.choice(PAIRS)

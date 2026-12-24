@@ -49,16 +49,14 @@ class DbStore {
     async attempts(p) {
         await this.ready;
         await this.flush(p);
-        return this.sql`select question_id as id, gen, variant, difficulty, harder, chosen, correct, second_try,
-                               seconds, created_at as at
-                        from attempts where profile_id = ${p} order by created_at, id`;
+        return selectAttempts(this.sql, p);
     }
-    /** Skills the parent studied with this child: they come back in the first questions (study_notes, parent.js). */
+    /** Skills the parent studied with this child, [{ref, since}]: they come back in the first questions until
+     *  answered right on two different days (study_notes, parent.js; smart.js studiedProgress). */
     async retries(p) {
         await this.ready;
-        const rows = await this.sql`select distinct ref from study_notes
-                                     where profile_id = ${p} and kind = 'retry' and done_at is null`;
-        return rows.map((r) => r.ref);
+        return this.sql`select ref, max(created_at) as since from study_notes
+                        where profile_id = ${p} and kind = 'retry' and done_at is null group by ref`;
     }
     async finishRetry(p, gen) {
         await this.ready;
@@ -73,7 +71,11 @@ class DbStore {
                        values (${p}, 'ended', '', ${new Date().toISOString()})`;
     }
     async insert(p, a) {
-        await this.sql`insert into attempts (profile_id, question_id, gen, variant, difficulty, harder, chosen,
+        // one statement, so an answer and its 'hint' note (smart.js selectAttempts) are saved together or not at all
+        await this.sql`with hint as (
+                           insert into study_notes (profile_id, kind, ref, created_at)
+                           select ${p}::text, 'hint', ${a.id}::text, ${a.at}::timestamptz where ${!!a.hinted}::boolean)
+                       insert into attempts (profile_id, question_id, gen, variant, difficulty, harder, chosen,
                                              correct, second_try, seconds, created_at)
                        values (${p}, ${a.id}, ${a.gen}, ${a.variant}, ${a.difficulty}, ${a.harder}, ${a.chosen},
                                ${a.correct}, ${a.second_try ?? null}, ${a.seconds}, ${a.at})`;
@@ -94,7 +96,7 @@ let store = null;
 
 // ------------------------------------------------------------------ bank
 let index = null;
-let retryGens = new Set();       // skills studied with a parent that the child has not answered yet
+let owed = new Map();            // skills studied with a parent, not settled yet: skill -> when it was studied
 const files = new Map();
 async function bankFor(gen) {
     if (!files.has(gen.key)) {
@@ -127,17 +129,14 @@ function chooseQuestion(bank, gen, rung, free, seen) {
     return list[Math.floor(Math.random() * list.length)];
 }
 
-// An easy question, for morale: the easier rung of a skill the child knows well (one of the best few by score),
-// never a question the child has seen. Two easy ones open every session (then the plan ramps up), and one comes
-// right after a question answered wrong, right only on the second try, or skipped (parent, 2026-12-15).
-const EASY_START = 2, EASY_FROM_BEST = 8;
+// An easy question, for morale: the easier rung of a random skill the child knows and has not seen for a while
+// (smart.js easySkills), never a question the child has seen. Two easy ones open every session (then the plan
+// ramps up), and one comes right after a question answered wrong, right only on the second try, or skipped.
+const EASY_START = 2;
 async function easyQuestion(states, avoidGens, usedIds) {
-    const known = index.generators.filter((g) => states.has(g.key) && !avoidGens.has(g.key)
-        && states.get(g.key).status !== "needs work");
-    const best = known.sort((a, b) => states.get(b.key).score - states.get(a.key).score).slice(0, EASY_FROM_BEST);
-    const pool = best.length ? best : index.generators.filter((g) => !avoidGens.has(g.key));
-    if (!pool.length) return null;
-    const g = pool[Math.floor(Math.random() * pool.length)];
+    const pool = easySkills(index.generators, states, avoidGens);
+    const g = pick(pool.length ? pool : index.generators.filter((x) => !avoidGens.has(x.key)));
+    if (!g) return null;
     const seen = new Set([...myAttempts.map((a) => a.id), ...usedIds]);
     const q = chooseQuestion(await bankFor(g), g.key, 0, (x) => !usedIds.has(x.id), seen);
     return q ? { ...q, gen: g.key, teach: g.teach, easy: true } : null;
@@ -154,13 +153,16 @@ async function buildSession(profile, exclude = [], first = true) {
     }
     const seen = new Set([...attempts.map((a) => a.id), ...exclude]);
 
-    // Skills studied together with a parent come back early (places 2 and 3) until the child has answered one.
+    // Skills studied together with a parent come back early (places 2 and 3) until the child has answered them
+    // right on two different days; one already answered right today waits for another day. Shuffled, so with more
+    // than three owed they take turns.
     if (first) {
-        let owed = [];
-        try { owed = await store.retries(profile.id); } catch { /* no database: nothing owed */ }
-        retryGens = new Set(owed.filter((k) => index.generators.some((g) => g.key === k)));
+        let rows = [];
+        try { rows = await store.retries(profile.id); } catch { /* no database: nothing owed */ }
+        owed = new Map(rows.filter((r) => index.generators.some((g) => g.key === r.ref)).map((r) => [r.ref, r.since]));
     }
-    const owedGens = first ? index.generators.filter((g) => retryGens.has(g.key)) : [];
+    const owedGens = first ? shuffle(index.generators.filter((g) => owed.has(g.key)
+        && !studiedProgress(attempts, g.key, owed.get(g.key)).today)) : [];
     const qs = [];
     for (const g of planSkills(index.generators, states, BATCH, owedGens)) {
         const bank = await bankFor(g);
@@ -191,7 +193,7 @@ async function buildSession(profile, exclude = [], first = true) {
     if (first) {                                  // start easy: two easy questions of two different skills
         const easy = [];
         for (let i = 0; i < EASY_START; i++) {
-            const avoid = new Set([...easy, ...qs.slice(0, 2)].map((q) => q.gen));
+            const avoid = new Set([...easy, ...qs].map((q) => q.gen));
             const q = await easyQuestion(states, avoid, new Set([...easy, ...qs].map((x) => x.id)));
             if (q) easy.push(q);
         }
@@ -203,7 +205,7 @@ async function buildSession(profile, exclude = [], first = true) {
 /** After a miss (wrong, right only on the second try, or skipped): an easy question next, not two boosts in a row. */
 async function boostAfter(q) {
     if (q.easy && session[pos - 1]?.easy) return;  // missed two easy ones in a row: back to the plan
-    const avoid = new Set([q.gen, session[pos + 1]?.gen].filter(Boolean));
+    const avoid = new Set(session.map((x) => x.gen));       // a skill that is not in this session yet
     const e = await easyQuestion(sessionStates, avoid, new Set(session.map((x) => x.id)));
     if (e) session.splice(pos + 1, 0, e);
 }
@@ -238,6 +240,7 @@ async function start(p) {
     $("q-fig").innerHTML = ""; $("q-after").textContent = ""; $("q-options").innerHTML = "";
     $("feedback").hidden = true;
     $("retry").hidden = true;
+    $("hint").hidden = true;
     $("skip-row").hidden = true;
     const mine = ++starting;                       // a later click on a profile wins
     try {
@@ -294,6 +297,10 @@ function renderQuestion() {
     $("feedback").hidden = true;
     $("retry").hidden = true;
     $("skip-row").hidden = false;
+    $("hint").hidden = true;
+    $("hint-btn").hidden = !hintOf(q);
+    $("skip").textContent = SKIP_TEXT;
+    hinted = false;
     firstChoice = null;
     selected = null;
     $("check").disabled = true;
@@ -316,6 +323,30 @@ function renderQuestion() {
     });
     shownAt = Date.now();
     if (profile.id === TEST_PROFILE) select(q.answer);   // the parent's test account: right answer picked
+}
+
+// ------------------------------------------------------------------ hint
+// The variant's key idea: the method, never the answer. "Give me a hint" shows it under the options; so does the
+// first click on Skip, which then becomes "Skip anyway". An answer after a hint is saved with hinted = true.
+const SKIP_TEXT = $("skip").textContent;
+let hinted = false, hintedAt = 0;
+const hintOf = (q) => q.key_idea || index.generators.find((g) => g.key === q.gen)?.skill || "";
+function showHint(title) {
+    hinted = true;
+    hintedAt = Date.now();
+    $("hint").innerHTML = `<div class="kt-alert__title">${title}</div>${hintOf(session[pos])}`;
+    $("hint").hidden = false;
+    $("hint-btn").hidden = true;
+    $("skip").textContent = "Skip anyway - Study with Dad";
+    $("hint").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/** Mark the sentence that asks the question (the last one with a "?"), after a first wrong pick. */
+function markQuestion() {
+    const parts = [...$("q-text").querySelectorAll("p, li"), ...$("q-after").querySelectorAll("p, li")];
+    const line = parts.filter((p) => p.textContent.includes("?")).at(-1) || parts.at(-1);
+    line?.classList.add("mk-look");
+    return !!line;
 }
 
 let firstChoice = null;          // the wrong first answer of the current question, or null
@@ -347,17 +378,18 @@ async function answer(i) {
     if (buttons[i].disabled) return;
     const right = i === q.answer;
 
-    // First wrong click: one more try, with a hint about the method (never the answer itself).
+    // First wrong click: one more try.
     if (!right && firstChoice === null) {
         firstChoice = i;
         buttons[i].disabled = true;
         buttons[i].setAttribute("aria-pressed", "true");
         buttons[i].classList.add("kt-choice--danger");
-        // Hint: the mistake this option stands for when the generator knows it, else the skill's method.
-        const skill = index.generators.find((g) => g.key === q.gen)?.skill;
+        // Read the question again (the real contest marks nothing, so only now), and the mistake this option
+        // stands for when the generator knows it. The method is one click away: "Give me a hint".
         const mistake = q.mistakes?.[i];
-        $("retry").innerHTML = `<div class="kt-alert__title">Not quite. Try once more!</div>` +
-            (mistake ? `Did you ${mistake}?` : skill ? `Hint: ${skill}.` : "");
+        const marked = markQuestion();
+        $("retry").innerHTML = `<div class="kt-alert__title">Not quite. ${marked ? "Read the marked line once more, then try again!" : "Try once more!"}</div>` +
+            (mistake ? `Did you ${mistake}?` : "");
         $("retry").hidden = false;
         return;
     }
@@ -375,6 +407,8 @@ let skipping = false;
 async function skip() {
     const q = session[pos];
     if (!$("feedback").hidden || skipping) return;
+    if (!hinted && hintOf(q)) return showHint("Try it with this idea:");
+    if (Date.now() - hintedAt < 800) return;                 // a double click is not "skip anyway"
     skipping = true;
     $("skip").disabled = true;
     $("check").disabled = true;
@@ -386,7 +420,7 @@ async function skip() {
     if (!q.isWarmup) await boostAfter(q).catch((e) => console.error(e));                // an easy one next
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
-        chosen: SKIPPED, correct: false, second_try: null, seconds, at: new Date().toISOString(),
+        chosen: SKIPPED, correct: false, second_try: null, seconds, hinted, at: new Date().toISOString(),
     };
     try {
         await store.recordAttempt(profile.id, attempt);
@@ -402,6 +436,7 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     const buttons = [...$("q-options").children];
     const seconds = secondsSince(shownAt);
     $("retry").hidden = true;
+    $("hint").hidden = true;
     $("skip-row").hidden = true;          // the empty row's margin would double the gap above the feedback
     buttons.forEach((b, j) => {
         b.disabled = true;
@@ -415,11 +450,14 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
     let saveNote = "";
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
-        chosen, correct, second_try: secondTry, seconds, at: new Date().toISOString(),
+        chosen, correct, second_try: secondTry, seconds, hinted, at: new Date().toISOString(),
     };
     try {
         await store.recordAttempt(profile.id, attempt);
-        if (!q.isWarmup && retryGens.delete(q.gen)) store.finishRetry(profile.id, q.gen).catch(() => {});   // owed, now answered
+        if (owed.has(q.gen) && studiedProgress([...myAttempts, attempt], q.gen, owed.get(q.gen)).done) {
+            owed.delete(q.gen);                              // studied, and right on two different days: settled
+            store.finishRetry(profile.id, q.gen).catch(() => {});
+        }
     } catch {
         saveNote = '<div class="kt-mt-2 kt-fs-xs">(Could not save this answer right now; it will be saved next time.)</div>';
     }
@@ -486,7 +524,7 @@ async function adaptLater(q, correct, seconds) {
     const k = session.findIndex((x, j) => j > pos && x.gen === q.gen && !x.isWarmup);
     if (k < 0) return;
     const cur = rungOf(q.gen, q.difficulty, q.harder, q.variant);
-    const step = correct ? (isGuess(q.difficulty, seconds) ? 0 : 1) : -1;
+    const step = correct ? (hinted || isGuess(q.difficulty, seconds) ? 0 : 1) : -1;
     const rung = Math.max(0, Math.min(TOP_RUNG, cur + step));
     const bank = await bankFor(index.generators.find((g) => g.key === q.gen));
     const used = new Set(session.map((x) => x.id));
@@ -500,6 +538,7 @@ const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
 function cheer(q, correct, right) {   // only after a right answer
     if (!correct) return pick(["Right, on the second try - good comeback!", "Right, on the second try! You didn't give up."]);
     if (q.isWarmup) return "Right!";
+    if (hinted) return pick(["Right! You used the idea well.", "Right! That idea will help you next time too."]);
     const real = results.filter((r) => !r.q.isWarmup);
     let streak = 0;
     for (let k = real.length - 1; k >= 0 && real[k].correct; k--) streak++;   // includes this answer
@@ -603,6 +642,7 @@ $("teach-btn").onclick = openTeach;
 $("next").onclick = next;
 $("skip").onclick = skip;
 $("check").onclick = check;
+$("hint-btn").onclick = () => { if ($("feedback").hidden && !hinted) showHint("Here is an idea:"); };
 $("quit").onclick = () => (results.length ? finish() : (show("who"), renderProfiles(), clearProfileUrl()));
 $("again").onclick = () => start(profile);
 // Keep practising: back to the same session, at the next question if this one was answered.
