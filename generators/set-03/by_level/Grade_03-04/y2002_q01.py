@@ -18,7 +18,7 @@ import math
 
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.choices import Choices
 from kangaroo.figures import LIGHT, row
 
@@ -28,7 +28,7 @@ META = {
     "topics": ["spatial", "visual"],
     "keywords": ["missing square", "picture puzzle"],
     "sticker": ("🖼️", "Picture fixer"),   # earned when this skill is solid (website)
-    "version": 4,
+    "version": 5,
 }
 
 CELL = 32          # points per square, in the picture and in the options
@@ -376,10 +376,75 @@ def _question(rng, harder, turned_only):
            f"Only square {'ABCDE'[k]} has its lines in exactly those places"
            + (" without being turned." if not turned_only else " in this position.")
            + " The others don't fit: " + _why(wrong) + ".")
-    return Question(text=text, figure=picture_pic(curves, C, R, blanks=[gap]), after_figure=after,
+    scene = animate_gap(curves, C, R, [gap], [(wrong[0][1], gap, _wrong_say(wrong[0][0])), (true, gap, None)])
+    return Question(animation=scene, text=text, figure=picture_pic(curves, C, R, blanks=[gap]), after_figure=after,
                     choices=choices, answer=k,
                     choice_figures=[tile_pic(o) for o in opts], solution=sol,
                     check=lambda i: same_edges(drawn_edges(opts[i]), picture_edges(curves, gap)))
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+def _strokes(segs, dx=0, dy=0):
+    """The lines of a square as anim shapes (every line there and back, so nothing gets filled)."""
+    out = []
+    for ch in _chains(segs):
+        pts = [(u + dx, v + dy) for u, v in ch]
+        pts = pts[::2] + ([pts[-1]] if len(pts) % 2 == 0 else [])
+        out.append(pts + pts[-2:0:-1])
+    return [anim.poly(*out, fill="none", width=2.4)] if out else []
+
+
+def _seen_edges(curves, g, C, R):
+    """Where lines reach the edges of a square, without the outer edge of the picture (no line to see there)."""
+    outer = {"left": g[0] == 0, "right": g[0] == C - 1, "bottom": g[1] == 0, "top": g[1] == R - 1}
+    return {side: [] if outer[side] else e for side, e in picture_edges(curves, g).items()}
+
+
+def animate_gap(curves, C, R, gaps, tries):
+    """Put squares into gaps. gaps: grey cells; tries: [(segments, cell, what is wrong or None)]."""
+    scale = min(62, 360 / C)
+    sc = anim.Scene(C, R + 1.35, scale=scale, margin=10)
+    for g in {c for _, c, _ in tries} | set(gaps):
+        sc.actor(f"g{g[0]}{g[1]}", [anim.rect(0, 0, 1, 1, fill="#cfcfcf", width=0)], x=g[0], y=g[1] + 1.35, o=1 if g in gaps else 0)
+    shown = [q for i in range(C) for j in range(R) if (i, j) not in gaps for q in _strokes(tile(curves, (i, j)), i, j)]
+    grid = [anim.bar((i, 0), (i, R), 1 / scale) for i in range(C + 1)] + [anim.bar((0, j), (C, j), 1 / scale) for j in range(R + 1)]
+    sc.actor("map", [anim.poly(*grid, fill="#777", width=0)] + shown, y=1.35)
+    for i, (segs, _, _) in enumerate(tries):
+        sc.actor(f"t{i}", [anim.rect(0, 0, 1, 1, fill="#ffffff")] + _strokes(segs), x=C / 2 - 0.5, y=0, o=0)
+    dots = {}
+    for g in dict.fromkeys(c for _, c, _ in tries):
+        e = _seen_edges(curves, g, C, R)
+        spots = [(p, 0) for p in e["bottom"]] + [(p, 1) for p in e["top"]] + [(0, p) for p in e["left"]] + [(1, p) for p in e["right"]]
+        dots[g] = f"d{g[0]}{g[1]}"
+        sc.actor(dots[g], [anim.poly(*[anim.disc(x, y, 5.5 / scale, 12) for x, y in spots], fill="#2f6fd0", width=0)],
+                 x=g[0], y=g[1] + 1.35, o=0)
+    last = None
+    for i, (segs, g, why) in enumerate(tries):
+        n = sum(map(len, _seen_edges(curves, g, C, R).values()))
+        ph = [anim.move(f"t{i}", o=1)]
+        if last is not None:
+            ph += [anim.move(f"t{i - 1}", o=0)] + ([anim.move(dots[last], o=0)] if last != g else [])
+        if last != g:
+            sc.step(f"Look at this {'gap' if g in gaps else 'place'}. The lines of the picture touch its edges at the blue dot{'' if n == 1 else 's'}: {n}.",
+                    ([anim.move(dots[last], o=0), anim.move(f"t{i - 1}", o=0)] if last is not None else []) + [anim.move(dots[g], o=1)])
+            ph = [anim.move(f"t{i}", o=1)]
+        fits = why is None
+        sc.step(("At every blue dot the line of the picture goes on in the square. It fits!" if fits else f"Try a square: its lines miss the blue dots. {why}"),
+                ph, [anim.move(f"t{i}", x=g[0], y=g[1] + 1.35)], [anim.move(f"t{i}", f="#d3f0c9" if fits else "#f9cdc7")])
+        last = g
+    sc.ending([(c, len(s), round(sum(a[0] + b[1] for a, b in s), 2)) for s, c, _ in tries])
+    return sc.data
+
+
+def _wrong_say(why):
+    return {"a line is missing": "One line is missing."}.get(why, "It comes from another place." if why == "from another place" else
+                                                             f"It is {why}." if "mirrored" not in why else "It is flipped over.")
+
+
+def _where_from(curves, C, R, fake):
+    """The cell whose turned or flipped square this is."""
+    why, segs = fake
+    return next((i, j) for i in range(C) for j in range(R) if any(w == why and s == segs for w, s in _variants_of(tile(curves, (i, j)))))
 
 
 # ---------------------------------------------------------------- variants
@@ -423,7 +488,9 @@ def not_a_piece(rng, harder):
            f"{', '.join('ABCDE'[i] for i in range(5) if i != k)} can be found; square {'ABCDE'[k]} is a piece "
            f"{fake[0][0]}, so it is not in the picture like that.")
     real_piece = "miss where this square is in the picture"
-    return Question(text=text, figure=picture_pic(curves, C, R), after_figure=after,
+    scene = animate_gap(curves, C, R, [], [(real[0][1], next(c for c in cells if tile(curves, c) == real[0][1]), None),
+                                               (fake[0][1], _where_from(curves, C, R, fake[0]), _wrong_say(fake[0][0]) + " So it is not a piece.")])
+    return Question(animation=scene, text=text, figure=picture_pic(curves, C, R), after_figure=after,
                     choices=Choices([f"square {c}" for c in "ABCDE"], {i: real_piece for i in range(5) if i != k}),
                     answer=k,
                     choice_figures=[tile_pic(o) for o in opts], solution=sol,
@@ -480,6 +547,7 @@ def which_gap(rng, harder):
             {t: have[t] if t == s else [] for t in SIDES}, {t: edges[i][t] if t == s else [] for t in SIDES})]
         return f"forget to check the {' and '.join(d[:2])} side{'s' if len(d) > 1 else ''}"
     choices = Choices([f"gap {c}" for c in "ABCDE"], {i: skipped(i) for i in range(5) if i != k})
-    return Question(text=text, figure=fig, after_figure=after, choices=choices,
+    scene = animate_gap(curves, C, R, gaps, [(piece, gaps[(k + 1) % 5], "Not this gap."), (piece, gaps[k], None)])
+    return Question(animation=scene, text=text, figure=fig, after_figure=after, choices=choices,
                     answer=k, solution=sol,
                     check=lambda i: same_edges(drawn_edges(piece), picture_edges(curves, gaps[i])))

@@ -16,7 +16,7 @@ import math
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 from kangaroo.figures import GREY, LIGHT, column, row
 
 META = {
@@ -25,7 +25,7 @@ META = {
     "topics": ["spatial", "logic", "geometry"],
     "keywords": ["flag silhouettes", "what cannot change"],
     "sticker": ("🚩", "Flag watcher"),   # earned when this skill is solid (website)
-    "version": 5,
+    "version": 6,
 }
 
 NAMES = ["Karla", "Mia", "Leo", "Sara", "Tom", "Nina"]
@@ -171,6 +171,72 @@ def _intro(name):
             f"stays on the pole. {name} draws the shadow at five different moments.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def _bare(pts, h):
+    """The part of the pole edge that a drawing leaves bare: (from, to) or None."""
+    on = [sorted((a[1], b[1])) for a, b in zip(pts, pts[1:] + pts[:1]) if a[0] == 0 and b[0] == 0]
+    lo, hi = min(a for a, _ in on), max(b for _, b in on)
+    return (0, lo) if lo > 0 else (hi, h) if hi < h else None
+
+
+def animate_flag(w, h, shapes, end, only_bad=False):
+    """Turn the flag to see what can change, then test drawings: is the pole side whole, is nothing too wide?"""
+    far = max([w] + [x for p in shapes for x, _ in p])
+    low = -0.8
+    sc = anim.Scene(far + 0.8, h + 2.2, scale=min(44, 380 / (far + 0.8)), margin=14)
+    o = {"x": 0.3, "y": -low}
+    dash = lambda a, b, n: [anim.bar((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n),                     # noqa: E731
+                                     (a[0] + (b[0] - a[0]) * (k + 0.55) / n, a[1] + (b[1] - a[1]) * (k + 0.55) / n), 0.06) for k in range(n)]
+    grid = [anim.bar((k, 0), (k, h), 0.02) for k in range(1, w)] + [anim.bar((0, k), (w, k), 0.02) for k in range(1, h)]
+    sc.actor("flag", [anim.rect(0, 0, w, h, fill="#ffd9a0"), anim.poly(*grid, fill="#b98d4a", width=0)], **o)
+    for i, pts in enumerate(shapes):
+        sc.actor(f"s{i}", [anim.poly(pts, fill="#c9c9c9")], **o, o=0)
+    sc.actor("frame", [anim.poly(*dash((0, 0), (w, 0), 4 * w), *dash((0, h), (w, h), 4 * w), *dash((w, 0), (w, h), 4 * h), fill="#2f6fd0", width=0)],
+             **o, o=0)
+    sc.actor("pole", [anim.poly(anim.bar((0, low + 0.1), (0, h + 1.2), 0.18), fill="#444", width=0)], **o)
+    sc.step("This is the flag, spread out flat. Its left side is sewn to the pole.")
+    sc.step("The wind turns it: it looks narrower. But the side at the pole stays as long as before!", [anim.move("flag", sx=0.45)])
+    sc.step("Flat again: this is the widest it can ever look (blue line).", [anim.move("flag", sx=1)], [anim.move("frame", o=1)])
+    for i, pts in enumerate(shapes):
+        bare, wide = _bare(pts, h), max(x for x, _ in pts) > w
+        hide = ["flag"] if i == 0 else [f"s{i - 1}"] + ([f"m{i - 1}"] if any(a["id"] == f"m{i - 1}" for a in sc.data["actors"]) else [])
+        show = [f"s{i}"]
+        if bare:
+            sc.actor(f"m{i}", [anim.poly(anim.bar((0, bare[0]), (0, bare[1]), 0.3), fill="#e0402f", width=0)], **o, o=0)
+        elif wide:
+            x = max(x for x, _ in pts)
+            sc.actor(f"m{i}", [anim.poly(anim.bar((w, h + 0.45), (x, h + 0.45), 0.2), fill="#e0402f", width=0)], **o, o=0)
+        mark = [[anim.move(f"m{i}", o=1), anim.move(f"s{i}", f="#f3b0a8")]] if bare or wide else [[anim.move(f"s{i}", f="#b5e0a8")]]
+        who = "Now a drawing that is wrong" if only_bad else "Test the first drawing" if i == 0 else "The next drawing"
+        why = ("part of the pole is bare (red). A piece of the flag is missing!" if bare else "it is wider than the flat flag (red). Impossible!"
+               if wide else "the pole side is whole, and it is not too wide. It can be right.")
+        sc.step(f"{who}: {why}", [anim.move(hide, o=0), anim.move(show, o=1)], *mark)
+    if end:
+        sc.step(end)
+    sc.ending(shapes)
+    return sc.data
+
+
+def animate_door(w, h, bad, why):
+    """The door opens: it looks narrower, never taller, shorter or wider."""
+    far, up = max([w] + [x for x, _ in bad]), max([h] + [y for _, y in bad])
+    sc = anim.Scene(far + 0.6, up + 0.4, scale=min(44, 300 / (up + 0.4)), margin=14)
+    o = {"x": 0.3, "y": 0.2}
+    grid = [anim.bar((k, 0), (k, h), 0.02) for k in range(1, w)] + [anim.bar((0, k), (w, k), 0.02) for k in range(1, h)]
+    sc.actor("door", [anim.rect(0, 0, w, h, fill="#ffd9a0"), anim.poly(*grid, fill="#b98d4a", width=0)], **o)
+    sc.actor("bad", [anim.poly(bad, fill="#f3b0a8")], **o, o=0)
+    t = 0.09
+    sc.actor("frame", [anim.poly(anim.bar((0, 0), (w, 0), t), anim.bar((w, 0), (w, h), t), anim.bar((w, h), (0, h), t), anim.bar((0, h), (0, 0), t),
+                                 fill="#2f6fd0", width=0)], **o, o=0)
+    sc.actor("hinge", [anim.poly(anim.bar((0, 0), (0, h), 0.16), fill="#444", width=0)], **o)
+    sc.step(f"The closed door is {w} squares wide and {h} squares tall. The hinges are on the left.")
+    sc.step("It opens: it looks narrower and narrower. But it always stays just as tall!", [anim.move("door", sx=0.6)], [anim.move("door", sx=0.2)])
+    sc.step("Closed again: it can never look wider than this (blue frame).", [anim.move("door", sx=1)], [anim.move("frame", o=1)])
+    sc.step(f"Now a drawing that is wrong: {why}.", [anim.move("door", o=0), anim.move("bad", o=1)])
+    sc.ending(bad)
+    return sc.data
+
+
 # ------------------------------------------------------------------ variants
 @variant(difficulty=1,
          key_idea="Check what can never change: the side sewn to the pole always shows at its full length.")
@@ -187,7 +253,8 @@ def torn_flag(rng, harder):
     after = "Which picture <b>cannot</b> be right unless the flag is torn?"
     sol = (f"The side sewn to the pole always shows at its full length. In picture {'ABCDE'[k]} part "
            f"of the pole is bare, so a piece of the flag is missing.")
-    return Question(text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], {i: "think a turned or folded flag cannot look like this" for i in range(5) if i != k}),
+    scene = animate_flag(w, h, [bad], None, only_bad=True)
+    return Question(animation=scene, text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], {i: "think a turned or folded flag cannot look like this" for i in range(5) if i != k}),
                     answer=k, choice_figures=figs, solution=sol,
                     check=lambda i: not can_be_right(pics[i], w, h))
 
@@ -232,7 +299,8 @@ def door(rng, harder):
     door_ok = lambda pts: (max(x for x, _ in pts) <= w and min(y for _, y in pts) == 0
                            and max(y for _, y in pts) == h)
     opening = {i: "think an opening door cannot look like this" for i in range(5) if i != k}
-    return Question(text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], opening),
+    scene = animate_door(w, h, bad, why)
+    return Question(animation=scene, text=text, after_figure=after, choices=Choices([f"picture {c}" for c in "ABCDE"], opening),
                     answer=k, choice_figures=[pic(p) for p in pics], solution=sol,
                     check=lambda i: not door_ok(pics[i]))
 
@@ -251,7 +319,8 @@ def too_wide(rng, harder):
     after = "Which shadow <b>cannot</b> be right?"
     sol = (f"Turning or folding can only make the flag look narrower. Picture {'ABCDE'[k]} reaches more "
            f"than {w} squares away from the pole, which is wider than the flag.")
-    return Question(text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
+    scene = animate_flag(w, h, [pics[k]], None, only_bad=True)
+    return Question(animation=scene, text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
                     choices=Choices([f"picture {c}" for c in "ABCDE"], {i: "think a turned or folded flag cannot look like this" for i in range(5) if i != k}), answer=k,
                     choice_figures=[flag_pic(p, w, h, grid=True) for p in pics], solution=sol,
                     check=lambda i: not can_be_right(pics[i], w, h))
@@ -291,7 +360,8 @@ def count_possible(rng, harder):
         return "think a drawing that can happen is wrong" if d == -1 else f"think {-d} drawings that can happen are wrong"
     choices = Choices([str(v) for v in range(start, start + 5)], {v - start: miss(v - ans) for v in range(start, start + 5) if v != ans})
     ai = ans - start
-    return Question(text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
+    scene = animate_flag(w, h, [p for p, _ in items], f"So {ans} of the 5 drawings can be right.")
+    return Question(animation=scene, text=text, figure=fig, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=lambda i: int(choices[i]) == sum(can_be_right(p, w, h) for p, _ in items))
 
 
@@ -308,7 +378,8 @@ def only_one_right(rng, harder):
     after = "Which drawing can be right?"
     sol = (f"Check two things: the pole edge must be covered all the way, and nothing may reach more "
            f"than {w} squares from the pole. Only picture {'ABCDE'[k]} passes both checks.")
-    return Question(text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
+    scene = animate_flag(w, h, [p for p, _ in items], "Only the green drawing passed both tests.")
+    return Question(animation=scene, text=text, figure=flat_flag(w, h, "the flag, flat"), after_figure=after,
                     choices=Choices([f"picture {c}" for c in "ABCDE"],
                                     {i: f"miss that it is wider than the flag" if max(x for x, _ in p) > w
                                      else "miss that part of the pole is bare" for i, (p, _) in enumerate(items) if i != k}),

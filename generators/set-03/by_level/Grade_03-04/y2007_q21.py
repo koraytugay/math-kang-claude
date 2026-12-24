@@ -12,7 +12,7 @@ of the numbers alone (8, 21, 40 -> +13, +19 -> +25 is right too, but harder).
 from reportlab.lib import colors
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 from kangaroo.figures import column, row
 
 META = {
@@ -21,7 +21,7 @@ META = {
     "topics": ["patterns", "counting"],
     "keywords": ["growing patterns", "grid patterns"],
     "sticker": ("🌻", "Pattern gardener"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 ORD = {1: "1st", 2: "2nd", 3: "3rd"}
@@ -92,6 +92,61 @@ def _show(fam, ks, captions=True):
     return row(pics, gap=14)
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def _grid(sc, name, n, x, y, side, **state):
+    """An empty n x n square, `side` wide in the scene."""
+    u = side / n
+    t = 1 / sc.scale
+    lines = [anim.bar((k * u, 0), (k * u, side), t) for k in range(n + 1)] + [anim.bar((0, k * u), (side, k * u), t) for k in range(n + 1)]
+    return sc.actor(name, [anim.rect(0, 0, side, side, fill="#ffffff", width=1.2), anim.poly(*lines, fill="#666", width=0)], x=x, y=y, **state)
+
+
+def animate_growth(fam, m, ask, first=1):
+    """The shown diagrams one after the other, then number m: push its black cells together. ask: white, black, all or which."""
+    big = FAMILIES[fam](m)[0]
+    side = 10.0
+    sc = anim.Scene(side, side, scale=30, margin=14)
+    u = side / big
+    ks = [first, first + 1, first + 2] + ([] if ask != "which" else list(range(first + 3, m)))
+    for k in ks:
+        n, black = FAMILIES[fam](k)
+        _grid(sc, f"g{k}", n, 0, 0, n * u, o=1 if k == first else 0)
+        sc.actor(f"b{k}", [anim.poly(*[anim.rect(x * u, y * u, u, u)["polys"][0] for x, y in sorted(black)], fill="#222", width=0.5)], o=1 if k == first else 0)
+    n, black = FAMILIES[fam](m)
+    _grid(sc, "g", n, 0, 0, side, o=0)
+    dots_ = fam == "dots"
+    cells = sorted(black)
+    for x, y in cells:
+        sc.actor(f"c{x}_{y}", [anim.rect(0, 0, u, u, fill="#222", width=0.5)], x=x * u, y=y * u, o=0)
+    white_ = lambda k: FAMILIES[fam](k)[0] ** 2 - k * k                                                               # noqa: E731
+    last = None
+    for k in ks:
+        n_ = FAMILIES[fam](k)[0]
+        say = f"{'Start with this diagram' if last is None else 'The next one'}: {n_} × {n_} cells, and {k} × {k} black ones"
+        if ask == "which":
+            say += f". White: {n_ * n_} - {k * k} = {white_(k)}."
+        else:
+            say += "." if last is None else f". The side grows by {2 if fam == 'dots' else 1}" + (", the black part by 1 each way." if k == first + 1 else " again.")
+        sc.step(say, *([[anim.move([f"g{last}", f"b{last}"], o=0), anim.move([f"g{k}", f"b{k}"], o=1)]] if last else []))
+        last = k
+    names = [f"c{x}_{y}" for x, y in cells]
+    skip = m - last > 1
+    sc.step(f"{'Go on like this until' if skip else 'Now'} the {ordinal(m)} diagram: {n} × {n} cells, and {m} × {m} black ones." if first == 1 else
+            f"{'Go on like this two times more' if skip else 'Now the next diagram'}: {n} × {n} cells, and {m} × {m} black ones.",
+            [anim.move([f"g{last}", f"b{last}"], o=0), anim.move(["g"] + names, o=1)])
+    if ask == "all":
+        sc.step(f"All the cells: {n} × {n} = {n * n}.")
+        return sc.data
+    if dots_:
+        sc.step(f"Push the black cells together: {m} rows of {m}. {m} × {m} = {m * m} black cells.",
+                [anim.move(f"c{x}_{y}", x=(x - 1) // 2 * u, y=side - (m - (y - 1) // 2) * u) for x, y in cells])
+    if ask in ("white", "which"):
+        sc.step(f"The white cells are all the rest: {n} × {n} - {m} × {m} = {n * n} - {m * m} = {n * n - m * m}."
+                + (f" That is the {ordinal(m)} diagram!" if ask == "which" else ""))
+    sc.ending(f"{fam} {m} {ask}")
+    return sc.data
+
+
 @variant(difficulty=1, rungs=("aligned", "harder"),
          key_idea="Describe how each diagram is built: the side grows by 2 and the black part is 1 × 1, 2 × 2, 3 × 3; then build the next one.")
 def next_white(rng, harder):
@@ -111,7 +166,8 @@ def next_white(rng, harder):
                 (n * n - k, f"take away {k} black cells instead of {k} × {k}"),
                 ((n - 2) ** 2 - (k - 1) ** 2, "give the white cells of the last diagram")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1, step=5 if ans % 5 == 0 else 1)
-    return Question(text=text, figure=_show("dots", ks), choices=choices, answer=ai, solution=sol,
+    scene = animate_growth("dots", k, "white", first=s)
+    return Question(animation=scene, text=text, figure=_show("dots", ks), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", ks), k - ks[-1])))
 
 
@@ -134,7 +190,8 @@ def border_next(rng, harder):
                 (ans - 4, "forget the 4 corner cells"), (k * k, "count the black cells"),
                 (white("framed", k - 1), "stop one diagram too early"), (white("framed", k + 1), "go one diagram too far")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_show("framed", ks), choices=choices, answer=ai, solution=sol,
+    scene = animate_growth("framed", k, "white", first=s)
+    return Question(animation=scene, text=text, figure=_show("framed", ks), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("framed", ks), k - ks[-1])))
 
 
@@ -153,7 +210,8 @@ def far_diagram(rng, harder):
                 (white("dots", m + 1), "go one diagram too far"),
                 ((2 * m) ** 2 - m * m, f"make the side 2 × {m} instead of 2 × {m} + 1"), (m * m, "count the black cells")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
+    scene = animate_growth("dots", m, "white")
+    return Question(animation=scene, text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", [1, 2, 3]), m - 3)))
 
 
@@ -175,7 +233,8 @@ def black_and_total(rng, harder):
                       ((m - 1) ** 2, "stop one diagram too early"), ((m + 1) ** 2, "go one diagram too far"),
                       (n, "give the side of the diagram"), (n * n - m * m, "count the white cells")])
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
+    scene = animate_growth("dots", m, "all" if ask_total else "black")
+    return Question(animation=scene, text=text, figure=_show("dots", [1, 2, 3]), choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, extend(counts("dots", [1, 2, 3], "all" if ask_total else "black"), m - 3)))
 
 
@@ -194,6 +253,7 @@ def which_diagram(rng, harder):
     vals = sorted({m} | set(rng.sample([v for v in range(max(4, m - 3), m + 5) if v != m], 4)))
     labels = Choices([f"the {ordinal(v)}" for v in vals],
                      {i: f"miss that the {ordinal(v)} diagram has {white(fam, v)} white cells" for i, v in enumerate(vals) if v != m})
-    return Question(text=text, figure=_show(fam, [1, 2, 3], captions=False), choices=labels,
+    scene = animate_growth(fam, m, "which")
+    return Question(animation=scene, text=text, figure=_show(fam, [1, 2, 3], captions=False), choices=labels,
                     answer=vals.index(m), solution=sol,
                     check=lambda i: extend(counts(fam, [1, 2, 3]), vals[i] - 3) == W)

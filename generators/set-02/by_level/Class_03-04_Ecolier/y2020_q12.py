@@ -19,7 +19,7 @@ draws) and count them, or try every length.
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 
 META = {
     "source": "set-02/by_level/Class_03-04_Ecolier/2020 Q12",
@@ -29,7 +29,7 @@ META = {
     "keywords": ["fence poles", "one more post", "growing fence"],
     "sticker": ("🪵", "Fence builder"),   # earned when this skill is solid (website)
     "rungs": ("aligned", "aligned", "harder", "harder"),   # vs the original; some variants rate themselves
-    "version": 4,
+    "version": 5,
 }
 
 NAMES = ["Lonneke", "Mia", "Leo", "Anna", "Tom", "Sara", "Ben", "Zoe"]
@@ -118,6 +118,59 @@ def solve_text(L, rails, high):
             f"poles. Together {rails_n + posts_n} poles.")
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_fence(L, rails, high, ask, upright=False, start=0, have=0):
+    """Build the fence metre by metre: the first post, then for every metre the rails and one more post.
+    start: metres that stand already; upright: the same as a ladder; ask: total | long | more."""
+    t = 0.11
+    w, h = L + 0.4, high + 0.4
+    if upright:
+        w, h = h, w
+    off = max(0, 0.75 * h - w) / 2                                      # a ladder stands in the middle
+    w += 2 * off
+    sc = anim.Scene(w, h, scale=min(70, 460 / w, 400 / h), margin=12)
+    turned = lambda x, y, a, b: anim.rect(off + y, x, b, a, fill="#fff", width=1) if upright else anim.rect(x, y, a, b, fill="#fff", width=1)  # noqa: E731
+    RAIL, POST, OLD = "#f0a850", "#5a94e0", "#d9c7a5"
+
+    def piece(kind, x, y):
+        """In the ladder the 'rails' are the sides and the 'posts' the rungs."""
+        o = 0.2
+        sh = turned(o + x - t, o + y + 0.02, 2 * t, 0.96) if kind == "post" else turned(o + x + 0.06, o + y - t, 0.88, 2 * t)
+        fill = OLD if (x <= start if kind == "post" else x < start) and start else POST if kind == "post" else RAIL
+        return {**sh, "f": fill}
+    parts = {}
+    for kind, x, y in sorted(fence(L, rails, high)):
+        parts.setdefault((kind, x), []).append(piece(kind, x, y))
+    for (kind, x), shapes in parts.items():
+        sc.actor(f"{kind}{x}", shapes, o=1 if start and (x <= start if kind == "post" else x < start) else 0)
+    post, rail = ("rung", "side poles") if upright else ("post", "rail" + ("s" if rails > 1 else ""))
+    poles_ = lambda n: f"{n} pole{'' if n == 1 else 's'}"                                                               # noqa: E731
+    per = rails + high
+    if start:
+        sc.step(f"The fence of {m(start)} stands already. Its last post is there too.")
+    else:
+        sc.step(f"Start with one {post} (blue): {poles_(high)}.", [anim.move("post0", o=1)])
+    metre = lambda x: [anim.move(f"rail{x}", o=1), anim.move(f"post{x + 1}", o=1)]                                     # noqa: E731
+    sc.step(f"One metre more: {rails} {rail} (orange) and one more {post} (blue). That is {rails} + {high} = {poles_(per)}.",
+            [anim.move(f"rail{start}", o=1)], [anim.move(f"post{start + 1}", o=1)])
+    rest = list(range(start + 1, L))
+    done = {"total": f"Go on like this up to {m(L)}.", "more": f"Go on like this until it is {m(L)} long: {L} - {start} = {m(L - start)} more.",
+            "long": f"Every metre more takes {poles_(per)}. Go on as long as the poles last."}[ask]
+    sc.step(done, *[metre(x) for x in rest], ms=max(120, min(450, 4000 // max(1, len(rest)))))
+    if ask == "total":
+        sc.step(f"Orange: {L} metres, each with {rails} {rail}. {L} × {rails} = {L * rails}.")
+        sc.step(f"Blue: one {post} more than metres, {L} + 1 = {L + 1}" + (f". {L + 1} × {high} = {(L + 1) * high}." if high > 1 else ".")
+                + f" Together: {L * rails} + {(L + 1) * high} = {poles(L, rails, high)} poles.")
+    elif ask == "more":
+        n = L - start
+        sc.step(f"{n} new metres, each with {poles_(per)}: {n} × {per} = {n * per} poles.")
+    else:
+        left = have - high - per * L
+        sc.step(f"There are {have} poles. The first post takes {high}: {have} - {high} = {have - high} are left for the metres.")
+        sc.step(f"{have - high} ÷ {per} = {L}" + (f", and {left} left over" if left else "") + f". So the fence is {m(L)} long.")
+    return sc.data
+
+
 # ------------------------------------------------------------------ questions
 @variant(difficulty=1, rungs=("aligned", "harder"),
          key_idea="Split the fence into rails and posts: each row of rails has one pole per metre, and there is one more post than metres.")
@@ -135,7 +188,8 @@ def how_many_poles(rng, harder):
     choices, ai = numeric_choices(ans, count_mistakes(L, 2, 2, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
-    return Question(text=text, figure=figure(L0, 2, 2), choices=choices, answer=ai,
+    scene = animate_fence(L, 2, 2, "total")
+    return Question(animation=scene, text=text, figure=figure(L0, 2, 2), choices=choices, answer=ai,
                     solution=f"The picture has {poles(L0, 2, 2)} poles. " + solve_text(L, 2, 2), difficulty=1,
                     check=value_check(choices, len(fence(L, 2, 2))))
 
@@ -152,7 +206,8 @@ def a_bit_longer(rng, harder):
     choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
-    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
+    scene = animate_fence(L, rails, high, "total")
+    return Question(animation=scene, text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
                     solution=solve_text(L, rails, high), difficulty=1,
                     check=value_check(choices, len(fence(L, rails, high))))
 
@@ -169,7 +224,8 @@ def other_fence(rng, harder):
     choices, ai = numeric_choices(ans, count_mistakes(L, rails, high, L0), rng, lo=1)
     text = (f"{name} builds a fence using 1 metre long poles. The picture shows a fence that is {m(L0)} long."
             f"\n\nHow many poles does {name} need to build a fence that is {m(L)} long?")
-    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
+    scene = animate_fence(L, rails, high, "total")
+    return Question(animation=scene, text=text, figure=figure(L0, rails, high), choices=choices, answer=ai,
                     solution=solve_text(L, rails, high), difficulty=2,
                     check=value_check(choices, len(fence(L, rails, high))))
 
@@ -197,7 +253,8 @@ def how_long(rng, harder):
            f"rail{'s' if rails > 1 else ''} and one more post of {high}: {per} poles. ({have} - {high}) ÷ {per} = "
            f"{(have - high) // per}{left}, so {m(L)}.")
     best = max(x for x in range(1, have + 1) if len(fence(x, rails, high)) <= have)
-    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
+    scene = animate_fence(L, rails, high, "long", have=have)
+    return Question(animation=scene, text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=value_check(choices, best))
 
 
@@ -221,7 +278,8 @@ def make_it_longer(rng, harder):
     sol = (f"The end post is already there, so each new metre needs {rails} rail{'s' if rails > 1 else ''} and one "
            f"new post of {high}: {per} poles. {add} more metres: {add} x {per} = {ans} poles.")
     new = fence(L, rails, high) - fence(L0, rails, high)
-    return Question(text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
+    scene = animate_fence(L, rails, high, "more", start=L0)
+    return Question(animation=scene, text=text, figure=figure(L0, rails, high), choices=choices, answer=ai, solution=sol,
                     difficulty=3, check=value_check(choices, len(new)))
 
 
@@ -245,5 +303,6 @@ def ladder(rng, harder):
             f"\n\nHow many poles does {name} need for a ladder that is {m(H)} tall?")
     sol = (f"The two sides have {H} poles each: {2 * H}. The rungs are one more than the metres: {H + 1}. "
            f"Together {ans} poles.")
-    return Question(text=text, figure=ladder_pic(H0), choices=choices, answer=ai, solution=sol, difficulty=2,
+    scene = animate_fence(H, 2, 1, "total", upright=True)
+    return Question(animation=scene, text=text, figure=ladder_pic(H0), choices=choices, answer=ai, solution=sol, difficulty=2,
                     check=value_check(choices, len(fence(H, 2, 1))))

@@ -15,7 +15,7 @@ exact token matching that the fake appears nowhere in the skyline.
 import math
 
 from kangaroo.choices import Choices
-from kangaroo import Fig, Question, variant
+from kangaroo import Fig, Question, anim, variant
 
 META = {
     "source": "set-03/by_level/Grade_03-04/2002 Q7",
@@ -23,7 +23,7 @@ META = {
     "topics": ["spatial", "visual"],
     "keywords": ["matching pieces", "skyline"],
     "sticker": ("🏙️", "Skyline spotter"),   # earned when this skill is solid (website)
-    "version": 3,
+    "version": 4,
 }
 
 YMAX = 3          # highest level of the skyline (in units)
@@ -276,10 +276,62 @@ def _letters_question(rng, harder, want_real):
         sol = f"All the other pieces can be found in the line, but this one cannot: {items[answer][1]}."
     labels = {i: f"miss that {why}" if why else "miss where this piece is in the line"
               for i, (_, why) in enumerate(items) if i != answer}
-    return Question(text=intro, figure=draw(sky, s), after_figure=ask,
+    scene = animate_pieces(sky, [fakes[0], (real[0], None)] if want_real else [(real[0], None), fakes[0]], None)
+    return Question(animation=scene, text=intro, figure=draw(sky, s), after_figure=ask,
                     choices=Choices([f"piece {c}" for c in "ABCDE"], labels), answer=answer,
                     choice_figures=[draw(with_stubs(m), s) for m, _ in items], solution=sol,
                     check=lambda i: drawn_fits(items[i][0], sky) == want_real)
+
+
+# ---------------------------------------------------------------- the animation (practice website)
+def _wire(pts, thick):
+    """A line through the points as thin polygons, so that it can have a colour."""
+    out = []
+    for a, b in zip(pts, pts[1:]):
+        d = math.dist(a, b)
+        if d > 1e-9:
+            ex, ey = (b[0] - a[0]) / d * thick / 2, (b[1] - a[1]) / d * thick / 2
+            out.append(anim.bar((a[0] - ex, a[1] - ey), (b[0] + ex, b[1] + ey), thick))
+    return out
+
+
+def _best_place(mid, sky):
+    """Where the piece lies best on the line: (x, y)."""
+    pts = trace(with_stubs(mid))
+    dense = pts + [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in zip(pts, pts[1:])]
+    line = trace(sky)
+    segs = list(zip(line, line[1:]))
+    end = max(x for x, _ in line) - max(x for x, _ in pts)
+    spots = [(sum(_on_line((x / 2 + px, y / 2 + py), segs) for px, py in dense), -x, -abs(y), y) for x in range(int(2 * end) + 1)
+             for y in range(0, 2 * YMAX + 1)]
+    _, x, _, y = max(spots)
+    return -x / 2, y / 2
+
+
+def animate_pieces(sky, items, end):
+    """Slide pieces along the line. items: [(piece, why it does not fit or None)]"""
+    line = trace(sky)
+    W = max(x for x, _ in line)
+    traces = [trace(with_stubs(m)) for m, _ in items]
+    low, high = min(y for t in traces for _, y in t), max(y for t in traces for _, y in t)
+    base = high - low + 1.2                                             # the line is drawn above the pieces
+    scale = min(30, 460 / W)
+    sc = anim.Scene(W, base + max(y for _, y in line), scale=scale, margin=14)
+    thick = 3.4 / scale
+    sc.actor("line", [anim.poly(*_wire(line, thick), fill="#555", width=0)], y=base)
+    for i, t in enumerate(traces):
+        sc.actor(f"p{i}", [anim.poly(*_wire(t, 1.7 * thick), fill="#2f6fd0", width=0)], x=0, y=-low, o=0)
+    for i, (m, why) in enumerate(items):
+        x, y = _best_place(m, sky)
+        who = "Take a piece" if i == 0 else "The next piece"
+        hide = [anim.move(f"p{i - 1}", o=0)] if i else []
+        sc.step(f"{who} (blue). Where could it belong? Slide it along the line.", hide + [anim.move(f"p{i}", o=1)], [anim.move(f"p{i}", x=x)])
+        sc.step("It lies exactly on the line, every bit of it. It fits!" if why is None else f"It almost fits here, but {why}. It does not belong.",
+                [anim.move(f"p{i}", y=base + y)], [anim.move(f"p{i}", f="#2e9e4f" if why is None else "#e0402f")])
+    if end:
+        sc.step(end)
+    sc.ending([m for m, _ in items])
+    return sc.data
 
 
 @variant(difficulty=1, rungs=("aligned", "harder"),
@@ -331,7 +383,8 @@ def how_many_fit(rng, harder):
     sol = (f"Pieces {', '.join(fitting)} fit. " if len(fitting) > 1 else f"Only piece {fitting[0]} fits. ") + \
           "Not: " + "; ".join(wrong) + "."
     sky_fig = draw(sky, s)
-    return Question(text=text, figure=_stack(sky_fig, f.drawing()), after_figure=after,
+    scene = animate_pieces(sky, items, f"{n_real} of the 5 pieces {'fits' if n_real == 1 else 'fit'}.")
+    return Question(animation=scene, text=text, figure=_stack(sky_fig, f.drawing()), after_figure=after,
                     choices=Choices([str(c) for c in counts], {i: _count_mistake(c - n_real) for i, c in enumerate(counts)
                                                                if c != n_real}),
                     answer=counts.index(n_real), solution=sol,

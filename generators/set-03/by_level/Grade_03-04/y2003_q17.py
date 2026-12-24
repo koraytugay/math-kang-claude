@@ -14,7 +14,7 @@ two parts using a "3 more than" clue. (Nice fact: the narrow bars are always
 """
 from reportlab.lib import colors
 
-from kangaroo import Fig, Question, numeric_choices, value_check, variant
+from kangaroo import Fig, Question, anim, numeric_choices, value_check, variant
 from kangaroo.solve import only
 
 META = {
@@ -23,7 +23,7 @@ META = {
     "topics": ["counting", "logic", "patterns"],
     "keywords": ["bar code", "alternating rows"],
     "sticker": ("🦓", "Bar code reader"),   # earned when this skill is solid (website)
-    "version": 2,
+    "version": 3,
 }
 
 NAMES = ["Mia", "Leo", "Sara", "Tom", "Nina", "Omar"]
@@ -65,6 +65,45 @@ def _code(rng, harder, lo, hi):
     return n, black, white, d
 
 
+# ---------------------------------------------------------------- the animation (practice website)
+def animate_pairs(n, colours, words, d=None, parts=None, ask=None):
+    """Lay out n things taking turns, put them in pairs, then use the clue.
+    colours, words: of the first and the second kind; d: how many more of the second kind than of the big / wide
+    first kind; parts: names of the two sorts of the first kind; ask: 0 or 1, the sort or kind that is asked for."""
+    one, two = (n + 1) // 2, n // 2                                     # first kind, second kind
+    cols = 10
+    rows = -(-one // cols)
+    W = 2.6 * cols
+    sc = anim.Scene(W, rows * 3.0, scale=440 / W, margin=12)
+    where = lambda i: (2.6 * (i // 2 % cols) + (i % 2) * 1.05, 3.0 * (rows - 1 - i // 2 // cols))                      # noqa: E731
+    first = [f"b{i}" for i in range(0, n, 2)]
+    second = [f"b{i}" for i in range(1, n, 2)]
+    for i in range(n):
+        x, y = where(i)
+        sc.actor(f"b{i}", [anim.rect(0, 0, 0.9, 2.3, fill=colours[i % 2], width=1.2)], x=x - (0 if i % 2 == 0 else 0.13), y=y)
+    (a1, a), (b1, b) = words                                           # one, many
+    sc.step(f"{n} {'bars' if 'bar' in a1 else 'beads' if 'bead' in a1 else 'pieces'}, taking turns. Look at them in pairs: one {a1} and one {b1}.")
+    if n % 2:
+        sc.step(f"There are {two} pairs, and one {a1} is left over at the end. So {two} {b} and {two} + 1 = {one} {a}.",
+                [anim.move(first[-1], by=(0.5, 0))])
+    else:
+        sc.step(f"It ends with a {b1}, so nothing is left over: {two} pairs. That is {one} {a} and {two} {b}.")
+    if d is None:
+        sc.step(f"So there are {two if ask else one} {b if ask else a}.")
+        sc.ending(f"{n} {ask}")
+        return sc.data
+    big = two - d
+    sc.step(f"Use the clue: there are {d} more {b} than {parts[0]}. {two} - {d} = {big} {parts[0]} (green).",
+            [anim.move(second[big:], o=0.25)], [anim.move(first[:big], f="#58b368")] if big else [])
+    if ask == 1:
+        sc.step(f"All the others of the {one} {a} are {parts[1]} (orange): {one} - {big} = {one - big}.", [anim.move(first[big:], f="#f0a040", sx=0.45)])
+    sc.ending(f"{n} {d} {ask}")
+    return sc.data
+
+
+BARS = (("#222222", "#ffffff"), (("black bar", "black bars"), ("white bar", "white bars")))
+
+
 @variant(difficulty=1, rungs=("easier", "aligned"),
          key_idea="When a row starts and ends with black, there is one more black bar than white; count them first.")
 def narrow_bars(rng, harder):
@@ -83,7 +122,8 @@ def narrow_bars(rng, harder):
                 (d + 2, "count two more black bars than white bars"), (black - d, f"take {d} away from the black bars"),
                 (black, "count all the black bars"), (white, "count the white bars")]
     choices, ai = numeric_choices(narrow, mistakes, rng, lo=0)
-    return Question(text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
+    scene = animate_pairs(n, *BARS, d, ("wide black bars", "narrow"), 1)
+    return Question(animation=scene, text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1]))
 
@@ -107,7 +147,8 @@ def fence(rng, harder):
                 [(posts, "give the posts instead of the boards"), (posts - 2, "count two more posts than boards")]
                 ) + [(n, "count all the pieces"), (n + 1, "count all the pieces and one more post")]
     choices, ai = numeric_choices(ans, mistakes, rng, lo=1)
-    return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
+    scene = animate_pairs(n, ("#a8743c", "#f2dfc0"), (("post", "posts"), ("board", "boards")), ask=0 if ask == "posts" else 1)
+    return Question(animation=scene, text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, lay_out(n)[0] if ask == "posts" else lay_out(n)[1]))
 
 
@@ -125,7 +166,8 @@ def wide_bars(rng, harder):
                 (white + d, f"add the {d} instead of taking it away"), (d + 1, "give the narrow bars, not the wide ones"),
                 (white, "count all the white bars"), (black, "count all the black bars")]
     choices, ai = numeric_choices(wide, mistakes, rng, lo=0)
-    return Question(text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
+    scene = animate_pairs(n, *BARS, d, ("wide black bars", "narrow"), 0)
+    return Question(animation=scene, text=text, figure=barcode_pic(rng), after_figure=after, choices=choices, answer=ai,
                     solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[0]))
 
@@ -152,7 +194,8 @@ def necklace(rng, harder):
                 [(small, "give the small beads, not the big ones"), (red - d, f"take {d} away from the red beads instead of the blue ones"),
                  (blue + d, f"add the {d} instead of taking it away"), (blue, "count all the blue beads")])
     choices, ai = numeric_choices(ans, mistakes, rng, lo=0)
-    return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
+    scene = animate_pairs(n, ("#d9483b", "#cfe0f7"), (("red bead", "red beads"), ("blue bead", "blue beads")), d, ("big red beads", "small"), 1 if ask_small else 0)
+    return Question(animation=scene, text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1 if ask_small else 0]))
 
 
@@ -175,5 +218,6 @@ def ends_differ(rng, harder):
                 (wide, "give the wide bars, not the narrow ones"), (d - 1, "think there is one more white bar than black"),
                 (black, "count all the black bars")]
     choices, ai = numeric_choices(narrow, mistakes, rng, lo=0)
-    return Question(text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
+    scene = animate_pairs(n, *BARS, d, ("wide black bars", "narrow"), 1)
+    return Question(animation=scene, text=text, after_figure=after, choices=choices, answer=ai, solution=sol,
                     check=value_check(choices, wide_narrow(n, d)[1]))
