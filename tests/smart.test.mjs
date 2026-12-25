@@ -136,6 +136,19 @@ test("planSkills: when never tried ones run out: missed, getting there, rested s
     });
 });
 
+test("planSkills: right on an easier question -> an aligned one in the next session, 3 places in 10", () => {
+    const easy = gens.slice(0, 6);
+    setRungs(easy.map((g) => ({ key: g.key, rungs: [0, 1, 1, 1] })));
+    const states = skillStates(easy.map((g) => ans({ gen: g.key, at: at(0) })), T0 + DAY);
+    assert.ok(easy.every((g) => states.get(g.key).stepUp && states.get(g.key).level === 1));
+    const ups = (minutes) => planSkills(gens, states, 10, [], new Set(), T0 + minutes * 60e3).filter((g) => states.has(g.key)).length;
+    times(() => { assert.equal(ups(24 * 60), 3); assert.equal(ups(5), 0); });
+    // after the aligned one it is an ordinary getting there skill again
+    const s = skillStates([ans({ gen: "s0", at: at(0) }), ans({ gen: "s0", difficulty: 2, at: at(1) })], T0 + DAY).get("s0");
+    assert.equal(s.stepUp, false);
+    setRungs(easy.map((g) => ({ key: g.key })));
+});
+
 test("planSkills: a skill of this session never comes again; one missed minutes ago waits", () => {
     const states = skillStates([missedOnce(gens[0])], T0 + 60e3);
     const avoid = new Set(gens.slice(1, 20).map((g) => g.key));

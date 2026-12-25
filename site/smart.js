@@ -12,8 +12,9 @@
 // CLEAN = right on the first try, no hint, not a quick guess. A clean right answer on an easier question, a hint or
 // a guess neither counts for the row nor breaks it.
 // WHICH SKILLS come up (planSkills): never tried ones fill the session, as long as there are any, with at most
-//   MISSED_SHARE missed ones between them. When they run out: missed, then getting there (not seen for
-//   GETTING_REST days), then solid ones that have rested. Never a skill twice in one session.
+//   MISSED_SHARE missed ones and STEP_UP_SHARE "step up" ones between them (last answer: an easier question, clean
+//   right; the aligned one comes in the next session, without a wait). When the never tried ones run out: missed,
+//   step up, then getting there (not seen for GETTING_REST days), then solid ones that have rested. Never a skill twice in one session.
 //   Skills studied with the parent come first (studiedProgress).
 // EASY QUESTIONS (easySkills), always from skills the child has answered right before: a solid one opens the
 //   session, and one follows every miss, so the child never struggles twice in a row.
@@ -48,10 +49,11 @@ function skillStates(attempts, now = Date.now()) {
     for (const a of inTime) {
         if (a.variant?.startsWith("warmup:")) continue;   // warm-ups never change the plan
         const s = states.get(a.gen) || { level: START_RUNG, last: 0, tries: 0, rights: 0, wrongs: 0, stuck: 0,
-            missed: false, run: 0, solid: false, checks: 0 };
+            missed: false, run: 0, solid: false, checks: 0, stepUp: false };
         const rung = rungOf(a.gen, a.difficulty, a.harder, a.variant);
         s.tries++;
         s.last = new Date(a.at).getTime();
+        s.stepUp = isClean(a) && rung < ALIGNED;              // the next question is an aligned one: soon
         if (a.correct) {
             s.stuck = 0;
             if (isClean(a)) {                                 // a hint or a guess does not settle a missed skill
@@ -75,6 +77,7 @@ function skillStates(attempts, now = Date.now()) {
         states.set(a.gen, s);
     }
     for (const s of states.values()) {
+        s.stepUp &&= !s.missed && !s.solid;
         s.status = s.missed ? "needs work" : s.solid ? "solid" : "getting there";
         s.rest = s.solid ? SOLID_REST[Math.min(s.checks, SOLID_REST.length - 1)] : s.missed ? 0 : GETTING_REST;
         s.due = now - s.last >= s.rest * DAY;
@@ -85,9 +88,9 @@ function skillStates(attempts, now = Date.now()) {
 const shuffle = (xs) => { for (let i = xs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [xs[i], xs[j]] = [xs[j], xs[i]]; } return xs; };
 // Never tried skills added to the pool recently come up to twice as often as older ones, fading to normal over
 // NEW_IN_POOL_DAYS days (g.added = when the generator was added, from bank/index.json).
-const NEW_IN_POOL_DAYS = 21, NEW_BOOST = 2, MISSED_SHARE = 0.2;
+const NEW_IN_POOL_DAYS = 21, NEW_BOOST = 2, MISSED_SHARE = 0.2, STEP_UP_SHARE = 0.3;
 const poolBoost = (g, now = Date.now()) => g.added ? 1 + (NEW_BOOST - 1) * Math.max(0, 1 - (now - g.added) / (NEW_IN_POOL_DAYS * DAY)) : 1;
-// A skill missed in the last RECENT_MINUTES waits for the next session, also when that starts right away.
+// A skill missed (or answered right on an easier question) in the last RECENT_MINUTES waits for the next session, also when that starts right away.
 const RECENT_MINUTES = 30;
 
 // "Studied together" (parent page): the skill comes first in the child's sessions until it was answered right
@@ -138,16 +141,17 @@ function planSkills(gens, states, n, studied = [], avoid = new Set(), now = Date
     const first = studied.filter((g) => gens.includes(g) && !avoid.has(g.key)).slice(0, 3);
     const free = gens.filter((g) => !avoid.has(g.key) && !studied.includes(g));
     const tried = free.filter((g) => st(g));
-    const missed = oldest(tried.filter((g) => st(g).missed && now - st(g).last > RECENT_MINUTES * 60e3));
-    const someMissed = missed.slice(0, Math.round(n * MISSED_SHARE));
+    const earlier = tried.filter((g) => now - st(g).last > RECENT_MINUTES * 60e3);
+    const missed = oldest(earlier.filter((g) => st(g).missed)), stepUp = oldest(earlier.filter((g) => st(g).stepUp));
+    const some = [...missed.slice(0, Math.round(n * MISSED_SHARE)), ...stepUp.slice(0, Math.round(n * STEP_UP_SHARE))];
     const untried = weightedSample(free.filter((g) => !st(g)), (g) => poolBoost(g, now), n);
     const room = Math.max(0, n - first.length);
-    const picked = [...someMissed, ...untried].slice(0, room);
-    // not enough never tried skills: the other missed ones, getting there (one right answer from solid first),
+    const picked = [...some, ...untried].slice(0, room);
+    // not enough never tried skills: the other missed and step up ones, getting there (one right answer from solid first),
     // rested solid ones, and only then whatever was seen longest ago
     const getting = oldest(tried.filter((g) => st(g).status === "getting there" && st(g).due)).sort((a, b) => st(b).run - st(a).run);
     const solid = oldest(tried.filter((g) => st(g).solid && st(g).due));
-    for (const g of [...missed, ...getting, ...solid, ...oldest(tried)])
+    for (const g of [...missed, ...stepUp, ...getting, ...solid, ...oldest(tried)])
         if (picked.length < room && !picked.includes(g)) picked.push(g);
 
     // Order: never two missed skills together, and neighbours from different topics when possible.
