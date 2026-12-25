@@ -7,8 +7,9 @@
 //   not tried yet
 //   needs work     the last answer was wrong or skipped, and no clean right answer since
 //   getting there  answered right, but not yet SOLID_RUN times in a row
-//   solid          SOLID_RUN clean right answers in a row at aligned or harder. A miss ends it, but one clean
-//                  right answer (aligned or harder) brings it back.
+//   solid          SOLID_RUN clean right answers in a row at aligned or harder, or SOLID_TOTAL in all. A miss ends
+//                  it, but one clean right answer (aligned or harder) brings it back. A miss on a HARDER question
+//                  never ends it and never breaks the row: harder is extra, aligned is what counts.
 // CLEAN = right on the first try, no hint, not a quick guess. A clean right answer on an easier question, a hint or
 // a guess neither counts for the row nor breaks it.
 // RUNG (which questions): how hard a question is compared with the ORIGINAL contest question it comes from:
@@ -26,7 +27,7 @@
 //   After every miss: an easier question of a skill the child knows, so they never struggle twice in a row.
 //   Skills studied with the parent come right after the first question (studiedProgress).
 const DAY = 864e5;
-const SOLID_RUN = 2;                                    // clean right answers in a row, aligned or harder
+const SOLID_RUN = 2, SOLID_TOTAL = 3;                   // clean right answers at aligned or harder: in a row, or in all
 const RUNG_NAMES = ["Easier", "Aligned", "Harder"], START_RUNG = 0, ALIGNED = 1, TOP_RUNG = 2;
 const DEFAULT_RUNGS = [1, 1, 2, 2];
 // the rungs of each skill's four steps (from bank/index.json); set once the index is loaded
@@ -54,7 +55,7 @@ function skillStates(attempts) {
     for (const a of inTime) {
         if (a.variant?.startsWith("warmup:")) continue;   // warm-ups never change the plan
         const s = states.get(a.gen) || { level: START_RUNG, last: 0, tries: 0, rights: 0, wrongs: 0,
-            missed: false, run: 0, solid: false, checks: 0 };
+            missed: false, run: 0, aligned: 0, solid: false, checks: 0 };
         const rung = rungOf(a.gen, a.difficulty, a.harder, a.variant);
         s.tries++;
         s.last = new Date(a.at).getTime();
@@ -64,9 +65,11 @@ function skillStates(attempts) {
                 s.missed = false;
                 s.level = ALIGNED;
                 if (s.solid) s.checks++;
-                if (rung >= ALIGNED) s.run++;
-                if (s.run >= SOLID_RUN) s.solid = true;
+                if (rung >= ALIGNED) { s.run++; s.aligned++; if (s.run >= SOLID_RUN || s.aligned >= SOLID_TOTAL) s.solid = true; }
             }
+        } else if (rung === TOP_RUNG) {
+            s.wrongs++;
+            if (!s.solid) { s.missed = true; s.level = ALIGNED; }
         } else {
             s.run = s.solid ? SOLID_RUN - 1 : 0;              // a slip on a solid skill: one right answer mends it
             s.solid = false; s.checks = 0;

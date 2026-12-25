@@ -31,7 +31,7 @@ test("the rung of the next question: easier -> aligned until solid; harder only 
         assert.equal(level(g, [1, true], [2, false]), 0);      // back to easier
         assert.equal(level(g, [2, true], [2, true]), g === "h" ? 2 : 1);
     }
-    assert.equal(level("h", [2, true], [2, true], [3, false]), 1);
+    assert.equal(level("h", [2, true], [3, false]), 1);
 });
 
 test("solid: 2 clean right answers in a row at aligned or harder, and time changes nothing", () => {
@@ -39,6 +39,18 @@ test("solid: 2 clean right answers in a row at aligned or harder, and time chang
     assert.equal(state([right(0), right(1)], T0 + DAY).status, "solid");
     assert.equal(state([right(0), right(1)], T0 + 300 * DAY).status, "solid");
     assert.equal(state([right(0), miss({ at: at(1) }), right(2)], T0 + 2 * DAY).status, "getting there");
+});
+
+test("solid: also 3 right at aligned in all; a miss on a harder question costs nothing", () => {
+    const st = (...list) => skillStates(list.map(([difficulty, correct], i) => ans({ gen: "h", difficulty, correct, at: at(i) }))).get("h").status;
+    const A = [2, true], a = [2, false], H = [3, false];
+    assert.equal(st(A, a, A, a, A), "solid");
+    assert.equal(st(A, a, A, a), "needs work");
+    assert.equal(st(A, a, A, a, A, a, a), "needs work");       // still ends with a miss at aligned
+    assert.equal(st(A, a, A, a, A, a, a, A), "solid");
+    assert.equal(st(A, H, A), "solid");
+    assert.equal(st(A, A, H), "solid");
+    assert.equal(st(A, H), "needs work");
 });
 
 test("easier questions, hints and quick guesses neither count for solid nor break the row", () => {
@@ -56,7 +68,7 @@ test("a miss on a solid skill: needs work, then one clean right answer makes it 
     const list = [right(0), right(1), miss({ at: at(2) })];
     assert.equal(state(list, T0).status, "needs work");
     assert.equal(state([...list, right(3)], T0).status, "solid");
-    assert.equal(state([...list, miss({ at: at(3) }), right(4)], T0).status, "getting there");
+    assert.equal(state([...list, miss({ at: at(3) }), right(4)], T0).status, "solid");      // 3 in all
 });
 
 test("a skip or a right second try is a miss; a hint does not settle a missed skill", () => {
@@ -161,7 +173,7 @@ test("after a miss: an easier question of a known skill, again after another mis
 
 test("aligned places: missed first, then only easier ones right, then one right answer short of solid", () => {
     const [m, e, r] = [G34.slice(0, 1), G34.slice(1, 3), G34.slice(3, 9)];
-    const states = skillStates([...m.flatMap((g) => [...solid(g), ans({ gen: g.key, difficulty: 3, correct: false, at: at(1) })]),
+    const states = skillStates([...m.flatMap((g) => [a2(g, 0), ans({ gen: g.key, difficulty: 3, correct: false, at: at(1) })]),
         ...e.map((g) => easyRight(g, 5)), ...r.map((g) => a2(g, 0))]);
     const log = play(G34.slice(0, 9), states, 9).filter((x) => x.from === "building").map((x) => x.gen);
     assert.equal(log[0], "s0");

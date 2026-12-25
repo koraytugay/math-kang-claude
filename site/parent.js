@@ -197,20 +197,21 @@ async function notesSet(profileId, kind) {
 
 /**
  * One child's questions to study: first try wrong or skipped, newest first, the same question once. Left out: a
- * question the parent removed, and every question of a skill that is Solid now (checked each time the page loads,
- * so they go by themselves as skills become solid). learned: a later question of the same skill right on the
+ * question the parent removed, and one the child has learned since when its skill is Solid now (checked each time
+ * the page loads). A harder question missed on a solid skill stays until a later one was right. learned: a later question of the same skill right on the
  * first try (not a quick guess); studied: marked "Studied together". Either one puts the card under Done.
  */
 function studyItems(real, states, studied, removed) {
     const once = new Set();
     return real.filter((a) => !a.correct).reverse()
         .filter((a) => !once.has(a.id) && once.add(a.id))
-        .filter((a) => !removed.has(a.id) && status(states.get(a.gen))[0] !== "Solid")
+        .filter((a) => !removed.has(a.id))
         .map((a) => ({
             a, studied: studied.has(a.id),
             learned: real.find((b) => b.gen === a.gen && b.correct && !b.hinted && new Date(b.at) > new Date(a.at)
                 && !isGuess(b.difficulty, b.seconds)),
-        }));
+        }))
+        .filter(({ a, learned }) => !(learned && status(states.get(a.gen))[0] === "Solid"));
 }
 
 /** "Remove" on a card: a 'removed' note, the question no longer shows (in To study together or Done). */

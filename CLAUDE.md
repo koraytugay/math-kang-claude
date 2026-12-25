@@ -46,7 +46,7 @@ Answer with this short list, in plain words:
    - **easier** = fewer steps or a simpler set-up (count what is pictured, one clue instead of three, a smaller grid);
    - **harder** = an extra step, a twist, bigger numbers, or the question reversed.
    The practice site starts every new skill at *easier*, then asks it at *aligned* until it is solid (2 clean right
-   answers in a row at aligned or harder); a miss brings it back to easier, and only solid skills are asked at
+   answers in a row at aligned or harder, or 3 in all); a miss brings it back to easier, and only solid skills are asked at
    *harder* (about 1 question in 6). So the aligned variants matter most. Without `META["rungs"]` the
    default follows the original's contest part (Q17-24: easier, easier, aligned, harder; Q9-16: aligned,
    aligned, harder, harder; Q1-8: aligned, harder, harder, harder): fine for a first draft, rate them yourself
