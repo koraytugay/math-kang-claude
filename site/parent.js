@@ -98,15 +98,15 @@ async function show(k) {
         body.append(tr);
     }
 
-    // the exact questions to study together (studyItems): Solid skills and removed questions are left out
+    // the exact questions to study together (studyItems): they pile up until the parent marks or removes them
     const [done, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
     if (ticket !== showing) return;
     const cards = [];
-    for (const { a, learned, studied } of studyItems(real, states, done, removed)) {
+    for (const { a, learned, studied, solid } of studyItems(real, states, done, removed)) {
         const g = gens.find((x) => x.key === a.gen);
         const q = g ? (await bankFor(g)).find((x) => x.id === a.id) : null;
         if (ticket !== showing) return;
-        cards.push(studyCard(k, a, g, q, studied, learned));
+        cards.push(studyCard(k, a, g, q, studied, learned, solid));
     }
     $("study").replaceChildren(...cards.filter((c) => !c.dataset.studied));
     $("studied").replaceChildren(...cards.filter((c) => c.dataset.studied));
@@ -200,18 +200,18 @@ async function notesSet(profileId, kind) {
 }
 
 /**
- * One child's questions to study: first try wrong or skipped, newest first, the same question once. Left out: a
- * question the parent removed, and every question of a skill that is Solid now (checked each time the page loads,
- * so they go by themselves as skills become solid). learned: a later question of the same skill right on the
- * first try (not a quick guess); studied: marked "Studied together". Either one puts the card under Done.
+ * One child's questions to study: first try wrong or skipped, newest first, the same question once. They pile up:
+ * only the parent takes one off the list (parent, 2026-12-25), with "Studied together" (studied: under Done) or
+ * "Remove" (left out). What the child does later is only a badge: learned = a later question of the same skill
+ * right on the first try (no hint, not a quick guess); solid = the skill is Solid now.
  */
 function studyItems(real, states, studied, removed) {
     const once = new Set();
     return real.filter((a) => !a.correct).reverse()
         .filter((a) => !once.has(a.id) && once.add(a.id))
-        .filter((a) => !removed.has(a.id) && status(states.get(a.gen))[0] !== "Solid")
+        .filter((a) => !removed.has(a.id))
         .map((a) => ({
-            a, studied: studied.has(a.id),
+            a, studied: studied.has(a.id), solid: status(states.get(a.gen))[0] === "Solid",
             learned: real.find((b) => b.gen === a.gen && b.correct && !b.hinted && new Date(b.at) > new Date(a.at)
                 && !isGuess(b.difficulty, b.seconds)),
         }));
@@ -263,11 +263,11 @@ function bigger(container, factor) {
 
 /**
  * One question as the child saw it, to solve together: no answer and no pick shown. Pick an option and
- * "Check", "Show hint" (the hint the child gets), or "Show answer"; then the solution. learned: a later right answer of the same skill.
+ * "Check", "Show hint" (the hint the child gets), or "Show answer"; then the solution. learned: a later right answer of the same skill. solid: the skill is Solid now.
  */
-function studyCard(k, a, g, q, studied, learned) {
+function studyCard(k, a, g, q, studied, learned, solid) {
     const card = el("div", "kt-card kt-card--padded kt-stack mk-card");
-    if (studied || learned) card.dataset.studied = "1";
+    if (studied) card.dataset.studied = "1";
     const head = el("div", "kt-cluster");
     head.append(el("span", "kt-fw-bold", `${day(a.at)} · ${g ? `${g.label} · ${g.keywords[0] || ""}` : a.gen}`),
         el("span", "kt-badge kt-badge--soft-info", LEVEL_NAME[rungOf(a.gen, a.difficulty, a.harder, a.variant)] || ""));
@@ -276,6 +276,7 @@ function studyCard(k, a, g, q, studied, learned) {
         a.second_try ? "Wrong, then right on the second try" : a.second_try === false ? "Wrong twice" : "Wrong"));
     if (a.hinted && a.chosen >= 0) head.append(el("span", "kt-badge kt-badge--soft-info", "Used a hint"));
     if (learned) head.append(el("span", "kt-badge kt-badge--soft-success", `Got a similar one right on ${day(learned.at)}`));
+    if (solid) head.append(el("span", "kt-badge kt-badge--soft-success", "Skill is solid now"));
     card.append(head);
     if (!q) {
         card.append(el("div", "kt-text-secondary", "This question is no longer in the question bank (the generator changed)."));
@@ -344,9 +345,9 @@ function studyCard(k, a, g, q, studied, learned) {
         tools.append(check, ...(idea ? [hintBtn] : []), reveal);
         card.append(hint, tools, note);
     }
-    const btn = learned ? null : el("button", studied ? "kt-btn" : "kt-btn", studied ? "Undo - study again" : "Studied together");
-    if (btn) btn.type = "button";
-    if (btn) btn.onclick = async () => {
+    const btn = el("button", "kt-btn", studied ? "Undo - study again" : "Studied together");
+    btn.type = "button";
+    btn.onclick = async () => {
         btn.disabled = true;
         try {
             await markStudied(k.id, a.id, !card.dataset.studied);
@@ -358,7 +359,7 @@ function studyCard(k, a, g, q, studied, learned) {
         btn.disabled = false;
     };
     const foot = el("div", "kt-cluster kt-mt-2");
-    if (btn) foot.append(btn);                  // learned: done by itself, nothing to undo
+    foot.append(btn);
     const rm = el("button", "kt-btn kt-btn--ghost kt-ml-auto", "Remove");
     rm.type = "button";
     rm.title = "Take this question off the list for good";
@@ -379,7 +380,8 @@ function studyCard(k, a, g, q, studied, learned) {
 // ------------------------------------------------------------------ PDF for both kids
 // 20 aligned questions (make_exam.py --plan "...:key@r1,..." through the Generate Practice Exam workflow, like the
 // exam website's personal exam), one per skill, never two of the same skill (fewer than 20 when there are fewer
-// skills): the skills of both kids' open study questions (most cards first), then the skills under Done, then other
+// skills): the skills of both kids' study questions (most cards first; not solid, no similar one right since), then the
+// skills studied together or answered right since, then other
 // skills that are not solid for a child, weakest first.
 const PDF_KIDS = KIDS.filter((k) => k.id !== "koray"), PDF_COUNT = 20, PDF_NAME = "Deniz and Toprak";
 
@@ -391,7 +393,7 @@ async function pdfSkills() {
         const real = attempts.filter((a) => !a.variant?.startsWith("warmup:"));
         const states = skillStates(attempts);
         const [studied, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
-        for (const it of studyItems(real, states, studied, removed)) add(it.studied || it.learned ? done : open, it.a.gen);
+        for (const it of studyItems(real, states, studied, removed)) if (!it.solid) add(it.studied || it.learned ? done : open, it.a.gen);
         for (const [key, st] of states) if (status(st)[0] !== "Solid") weak.set(key, Math.min(weak.get(key) ?? 1e9, st.missed ? -1 : st.run));
     }
     const known = new Set(index.generators.map((g) => g.key));
