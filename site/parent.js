@@ -60,13 +60,9 @@ async function show(k) {
     // next session
     const focus = $("focus");
     focus.innerHTML = "";
-    const seen = new Set();
-    for (const g of planSkills(gens, states, 10)) {
-        if (seen.has(g.key)) continue;
-        seen.add(g.key);
-        const s = states.get(g.key);
-        focus.append(el("span", "kt-chip", `${g.label} · ${g.keywords[0] || ""} · ${s ? status(s)[0].toLowerCase() : "new"}`));
-        // (in the order the session asks them, after one easy question)
+    for (const { g, rung, from } of planSession(gens, states, 12)) {   // if every answer is right
+        const why = from === "follow" ? "new" : states.get(g.key) ? status(states.get(g.key))[0].toLowerCase() : "new";
+        focus.append(el("span", "kt-chip", `${g.label} · ${g.keywords[0] || ""} · ${why} · ${LEVEL_NAME[rung].toLowerCase()}`));
     }
 
     // skills, weakest first

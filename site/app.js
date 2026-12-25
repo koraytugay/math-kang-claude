@@ -354,8 +354,7 @@ async function examFor(id, name) {
     setRungs(gens);                       // before skillStates: solid depends on the rungs
     const states = skillStates(attempts);
     // the plan works in rungs (easier / aligned / harder); make_exam.py takes a rung (@r0, @r1, @r2) per skill
-    const items = planSkills(gens, states, count() ?? 20)
-        .map((g) => `${g.key}@r${states.get(g.key)?.level ?? START_RUNG}`).join(",");
+    const items = planSession(gens, states, count() ?? 20, true).map((p) => `${p.g.key}@r${p.rung}`).join(",");
     makeExam({ name, items });
 }
 document.querySelectorAll("[data-profile]").forEach((b) => {
