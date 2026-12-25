@@ -1,4 +1,4 @@
-// Tests for site/smart.js (scoring, rungs, session planning).   Run:  node --test tests/
+// Tests for site/smart.js (status, rungs, session planning).   Run:  node --test tests/
 // smart.js is a plain browser script (no exports), so it is loaded into a vm context here.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const src = readFileSync(fileURLToPath(new URL("../site/smart.js", import.meta.url)), "utf8");
-const { skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, DAY } = vm.runInNewContext(
-    src + "\n({ skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, DAY })", { console });
+const { skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, START_RUNG, DAY } = vm.runInNewContext(
+    src + "\n({ skillStates, planSkills, setRungs, rungOf, studiedProgress, easySkills, START_RUNG, DAY })", { console });
 
 const T0 = Date.parse("2026-11-01T10:00:00Z");
 // one answer; defaults: a right Part A answer in 20 seconds
@@ -17,43 +17,66 @@ const ans = (o = {}) => ({ gen: "g1", variant: "v", difficulty: 1, harder: false
 const at = (days, minutes = 0) => new Date(T0 + days * DAY + minutes * 60e3).toISOString();
 const state = (attempts, now) => skillStates(attempts, now).get("g1");
 
-test("right Part A answer: +15 points, one rung up from the aligned start", () => {
-    const s = state([ans()], T0);
-    assert.equal(s.score, 15);
-    assert.equal(s.level, 2);
-    assert.equal(s.rights, 1);
+const miss = (o) => ans({ correct: false, ...o });
+const right = (d, o) => ans({ at: at(d), ...o });         // difficulty 1 = aligned (default rungs 1, 1, 2, 2)
+setRungs([{ key: "e", rungs: [0, 1, 1, 1] }]);              // a skill with an easier step
+
+test("a new skill starts at easier; right -> one rung above the question, wrong -> one down", () => {
+    assert.equal(START_RUNG, 0);
+    const level = (list) => skillStates(list, T0).get("e").level;
+    const e = (d, o) => right(d, { gen: "e", ...o });
+    assert.equal(level([e(0)]), 1);
+    assert.equal(level([e(0), e(1, { difficulty: 2 })]), 2);
+    assert.equal(level([e(0), e(1, { difficulty: 2 }), e(2)]), 2);           // an easy one never lowers it
+    assert.equal(level([e(0), e(1, { difficulty: 2 }), e(2, { difficulty: 2, correct: false })]), 0);
+    assert.equal(level([e(0, { correct: false })]), 0);
 });
 
-test("points grow with the part: B +20, C +25, C harder +30", () => {
-    assert.equal(state([ans({ difficulty: 2 })], T0).score, 20);
-    assert.equal(state([ans({ difficulty: 3 })], T0).score, 25);
-    assert.equal(state([ans({ difficulty: 3, harder: true })], T0).score, 30);
+test("solid: 2 clean right answers in a row at aligned or harder, and time changes nothing", () => {
+    assert.equal(state([right(0)], T0).status, "getting there");
+    assert.equal(state([right(0), right(1)], T0 + DAY).status, "solid");
+    assert.equal(state([right(0), right(1)], T0 + 300 * DAY).status, "solid");
+    assert.equal(state([right(0), miss({ at: at(1) }), right(2)], T0 + 2 * DAY).status, "getting there");
 });
 
-test("a too-fast right answer is a guess: +5 and the rung does not move", () => {
-    const s = state([ans({ seconds: 2 })], T0);
-    assert.equal(s.score, 5);
-    assert.equal(s.level, 1);
-    assert.equal(s.rights, 0);
+test("easier questions, hints and quick guesses neither count for solid nor break the row", () => {
+    for (const o of [{ hinted: true }, { seconds: 2 }]) {
+        assert.equal(state([right(0), right(1, o)], T0).status, "getting there");
+        assert.equal(state([right(0), right(1, o), right(2)], T0).status, "solid");
+    }
+    const e = (d, difficulty) => right(d, { gen: "e", difficulty });
+    const status = (list) => skillStates(list, T0).get("e").status;
+    assert.equal(status([e(0, 1), e(1, 1), e(2, 1)]), "getting there");
+    assert.equal(status([e(0, 2), e(1, 1), e(2, 2)]), "solid");
 });
 
-test("wrong answer: -20 (never below 0) and one rung down, never below 0", () => {
-    const s = state([ans({ correct: false }), ans({ correct: false, at: at(0, 1) })], T0 + 60e3);
-    assert.equal(s.score, 0);
-    assert.equal(s.level, 0);
-    assert.equal(s.wrongs, 2);
-    assert.equal(s.status, "needs work");
+test("a miss on a solid skill: needs work, then one clean right answer makes it solid again", () => {
+    const list = [right(0), right(1), miss({ at: at(2) })];
+    assert.equal(state(list, T0).status, "needs work");
+    assert.equal(state([...list, right(3)], T0).status, "solid");
+    assert.equal(state([...list, miss({ at: at(3) }), right(4)], T0).status, "getting there");
 });
 
-test("wrong first, right on the second try counts +5 (not -20)", () => {
-    const s = state([ans({ difficulty: 2 }), ans({ correct: false, second_try: true, at: at(0, 1) })], T0 + 60e3);
-    assert.equal(s.score, 25);                 // 20 + 5
-    assert.equal(s.level, 1);                  // up one (right), down one (wrong)
+test("a skip or a right second try is a miss; a hint does not settle a missed skill", () => {
+    assert.equal(state([miss({ chosen: -1 })], T0).status, "needs work");
+    assert.equal(state([miss({ second_try: true })], T0).status, "needs work");
+    assert.equal(state([miss(), right(1, { hinted: true })], T0).status, "needs work");
+    assert.equal(state([miss(), right(1)], T0).status, "getting there");
 });
 
-test("the rung stops at the top (2)", () => {
-    const rights = [0, 1, 2, 3, 4].map((i) => ans({ at: at(0, i) }));
-    assert.equal(state(rights, T0 + 5 * 60e3).level, 2);
+test("rest: getting there 7 days, solid 30, then 60 after a check", () => {
+    const due = (list, d) => state(list, T0 + d * DAY).due;
+    assert.deepEqual([due([right(0)], 6), due([right(0)], 7)], [false, true]);
+    assert.deepEqual([due([right(-1), right(0)], 29), due([right(-1), right(0)], 30)], [false, true]);
+    const checked = [right(-31), right(-30), right(0)];
+    assert.deepEqual([due(checked, 59), due(checked, 60)], [false, true]);
+});
+
+test("stickers: everSolid stays after a miss, turned needs a miss first", () => {
+    const s = state([right(0), right(1), miss({ at: at(2) })], T0);
+    assert.equal(s.everSolid, true);
+    assert.equal(state([right(0), right(1)], T0).turned, undefined);
+    assert.equal(state([miss(), right(1), right(2)], T0).turned, true);
 });
 
 test("warm-up answers never change the state", () => {
@@ -62,32 +85,9 @@ test("warm-up answers never change the state", () => {
 });
 
 test("answers are replayed in time order, whatever the row order", () => {
-    const early = ans({ correct: false, at: at(0) }), late = ans({ difficulty: 2, at: at(0, 5) });
+    const early = miss({ at: at(0) }), late = ans({ difficulty: 2, at: at(0, 5) });
     const a = state([early, late], T0 + 10 * 60e3), b = state([late, early], T0 + 10 * 60e3);
-    assert.equal(a.score, b.score);
-    assert.equal(a.level, b.level);
-});
-
-test("the score does not fade in the first week, then loses ~10% per week", () => {
-    const one = [ans({ difficulty: 3, harder: true })];      // 30 points
-    assert.equal(state(one, T0 + 7 * DAY).score, 30);
-    assert.equal(state(one, T0 + 14 * DAY).score, 27);       // 30 * 0.9
-    assert.equal(state(one, T0 + 21 * DAY).score, 24);       // 30 * 0.81 = 24.3
-});
-
-test("status: solid needs 60+ AND 3 real rights; 'needs work' needs a real mistake", () => {
-    const hard = (m) => ans({ difficulty: 3, harder: true, at: at(0, m) });
-    assert.equal(state([hard(0), hard(1)], T0 + 120e3).status, "getting there");        // 60 points, only 2 rights
-    assert.equal(state([hard(0), hard(1), hard(2)], T0 + 180e3).status, "solid");        // 90 points, 3 rights
-    assert.equal(state([ans({ seconds: 1 })], T0).status, "getting there");              // no mistake, low score
-    assert.equal(state([ans({ correct: false })], T0).status, "needs work");
-});
-
-test("weight: weak skills come more often than mastered ones, but never zero", () => {
-    const weak = state([ans({ correct: false })], T0), solid = skillStates(
-        [0, 1, 2, 3].map((m) => ans({ difficulty: 3, harder: true, at: at(0, m) })), T0 + 240e3).get("g1");
-    assert.ok(weak.weight > solid.weight * 5, `${weak.weight} vs ${solid.weight}`);
-    assert.ok(solid.weight > 0);
+    assert.deepEqual(a, b);
 });
 
 test("rungOf: per-variant rating wins over the per-step rating over the default", () => {
@@ -99,71 +99,65 @@ test("rungOf: per-variant rating wins over the per-step rating over the default"
 });
 
 // ---------------------------------------------------------------- planSkills
-const gens = Array.from({ length: 30 }, (_, i) => ({ key: `s${i}` }));
-const weakAnswers = (key, m) => ({ ...ans({ gen: key, correct: false }), at: at(0, m) });
-const rightAnswers = (key) => [0, 1, 2].map((m) => ({ ...ans({ gen: key, difficulty: 3, harder: true }), at: at(0, m) }));
+const gens = Array.from({ length: 40 }, (_, i) => ({ key: `s${i}`, topics: [`t${i % 4}`] }));
+const missedOnce = (g, d = 0) => miss({ gen: g.key, at: at(d) });
+const solidSince = (g, d = 0) => [ans({ gen: g.key, at: at(d - 1) }), ans({ gen: g.key, at: at(d) })];
+const times = (f) => { for (let i = 0; i < 200; i++) f(); };
+const unique = (plan) => assert.equal(new Set(plan).size, plan.length, "a skill twice");
 
-test("planSkills: always n skills, no skill twice in a row, few weak skills, never two weak ones together", () => {
-    // 10 weak skills and 10 solid ones, practised 2 days ago
-    const attempts = [
-        ...gens.slice(0, 10).flatMap((g, i) => weakAnswers(g.key, i)),
-        ...gens.slice(10, 20).flatMap((g) => rightAnswers(g.key)),
-    ];
-    const now = T0 + 2 * DAY;
-    const states = skillStates(attempts, now);
-    for (let run = 0; run < 200; run++) {
-        const plan = planSkills(gens, states, 10);
+test("planSkills: never tried skills fill the batch, with at most 2 missed ones, never two together", () => {
+    const states = skillStates([...gens.slice(0, 8).map((g) => missedOnce(g)), ...gens.slice(8, 20).flatMap((g) => solidSince(g))], T0 + 90 * DAY);
+    times(() => {
+        const plan = planSkills(gens, states, 10, [], new Set(), T0 + 90 * DAY);
         assert.equal(plan.length, 10);
-        for (let k = 1; k < plan.length; k++) assert.notEqual(plan[k], plan[k - 1], "same skill twice in a row");
-        const weakPlaces = plan.filter((g) => states.get(g.key)?.status === "needs work");
-        assert.ok(weakPlaces.length <= 4, `too many weak skills: ${weakPlaces.length}`);     // 3 + one that may come back
-        for (let k = 1; k < plan.length; k++)
-            assert.ok(!(states.get(plan[k].key)?.status === "needs work" && states.get(plan[k - 1].key)?.status === "needs work"),
-                "two weak skills in a row");
-    }
+        unique(plan);
+        assert.equal(plan.filter((g) => !states.has(g.key)).length, 8);
+        const m = plan.map((g) => !!states.get(g.key)?.missed);
+        assert.equal(m.filter(Boolean).length, 2);
+        assert.equal(m[0], false);
+        for (let k = 1; k < m.length; k++) assert.ok(!(m[k] && m[k - 1]), "two missed skills in a row");
+    });
 });
 
-test("planSkills: owed (studied) skills come in the first 3 places, at most 3 of them", () => {
-    const states = new Map();
-    for (let run = 0; run < 200; run++) {
-        for (const owedCount of [1, 2, 3, 5]) {
-            const owed = gens.slice(20, 20 + owedCount);
-            const plan = planSkills(gens, states, 10, owed);
-            assert.equal(plan.length, 10);
-            const firstThree = plan.slice(0, 3);
-            for (const g of owed.slice(0, 3)) assert.ok(firstThree.includes(g), `${g.key} not in the first 3`);
-            if (owedCount > 3) for (const g of owed.slice(3)) assert.ok(!firstThree.includes(g), "a 4th owed skill jumped the queue");
-        }
-    }
+test("planSkills: when never tried ones run out: missed, getting there, rested solid, in this order", () => {
+    const now = T0 + 40 * DAY, few = gens.slice(0, 12);
+    const states = skillStates([
+        ...few.slice(1, 5).map((g) => missedOnce(g)),                                    // 4 missed
+        ...few.slice(5, 7).map((g) => ans({ gen: g.key, at: at(20) })),                  // 2 getting there, rested
+        ans({ gen: "s7", at: at(38) }),                                                  // getting there, too soon
+        ...few.slice(8, 10).flatMap((g) => solidSince(g, 0)),                            // 2 solid, rested
+        ...few.slice(10, 12).flatMap((g) => solidSince(g, 30)),                          // 2 solid, resting
+    ], now);
+    const keys = (n) => [...planSkills(few, states, n, [], new Set(), now)].map((g) => +g.key.slice(1)).sort((a, b) => a - b);
+    times(() => {
+        assert.deepEqual(keys(5), [0, 1, 2, 3, 4]);
+        assert.deepEqual(keys(7), [0, 1, 2, 3, 4, 5, 6]);
+        assert.deepEqual(keys(9), [0, 1, 2, 3, 4, 5, 6, 8, 9]);
+    });
 });
 
-test("planSkills: with one owed skill, place 1 stays a different skill (the child's good one)", () => {
-    const states = new Map();
-    for (let run = 0; run < 100; run++) {
-        const owed = [gens[7]];
-        assert.notEqual(planSkills(gens, states, 10, owed)[0], gens[7]);
-    }
+test("planSkills: a skill of this session never comes again; one missed minutes ago waits", () => {
+    const states = skillStates([missedOnce(gens[0])], T0 + 60e3);
+    const avoid = new Set(gens.slice(1, 20).map((g) => g.key));
+    times(() => {
+        const plan = planSkills(gens, states, 10, [], avoid, T0 + 60e3);
+        assert.ok(plan.every((g) => !avoid.has(g.key) && g !== gens[0]));
+    });
 });
 
-// ---------------------------------------------------------------- hints, mastered skills, studied, easy questions
-test("right after a hint: +5, the rung does not move, and a missed skill stays missed", () => {
-    const s = state([ans({ correct: false }), ans({ hinted: true, at: at(1) })], T0 + DAY);
-    assert.equal(s.score, 5);
-    assert.equal(s.level, 0);
-    assert.equal(s.rights, 0);
-    assert.equal(s.missed, true);
-    assert.equal(state([ans({ correct: false }), ans({ at: at(1) })], T0 + DAY).missed, false);
+test("planSkills: more questions than skills still gives n, never the same twice in a row", () => {
+    const plan = planSkills(gens.slice(0, 3), new Map(), 10);
+    assert.equal(plan.length, 10);
+    for (let k = 1; k < plan.length; k++) assert.notEqual(plan[k], plan[k - 1]);
 });
 
-test("mastered skills rest 14, 30, then 60 days, then are due again; a miss ends it", () => {
-    const run = (n) => Array.from({ length: n }, (_, i) => ans({ difficulty: 3, at: at(i) }));
-    for (const [n, days] of [[3, 14], [4, 30], [5, 60], [9, 60]]) {
-        const lastAt = T0 + (n - 1) * DAY;
-        assert.equal(state(run(n), lastAt).rest, days);
-        assert.ok(state(run(n), lastAt + (days - 1) * DAY).weight < 0.1);
-        assert.ok(state(run(n), lastAt + (days + 1) * DAY).weight > 1);
-    }
-    assert.equal(state([...run(5), ans({ correct: false, at: at(6) })], T0 + 6 * DAY).mastered, false);
+test("planSkills: studied skills come first, at most 3; the others wait", () => {
+    for (const count of [1, 2, 3, 5]) times(() => {
+        const owed = gens.slice(20, 20 + count), plan = planSkills(gens, new Map(), 10, owed);
+        assert.equal(plan.length, 10);
+        assert.deepEqual([...plan.slice(0, Math.min(3, count))], owed.slice(0, 3));
+        assert.ok(owed.slice(3).every((g) => !plan.includes(g)));
+    });
 });
 
 test("studied skills: settled after clean right answers on two different days", () => {
@@ -176,27 +170,17 @@ test("studied skills: settled after clean right answers on two different days", 
     assert.equal(studiedProgress([day(1)], "g1", since, T0 + DAY).today, true);
 });
 
-test("planSkills: skills never tried always get places, missed ones come often, resting ones almost never", () => {
-    const attempts = [
-        ...gens.slice(0, 5).flatMap((g, i) => weakAnswers(g.key, i)),
-        ...gens.slice(5, 20).flatMap((g) => rightAnswers(g.key)),
-    ];
-    const states = skillStates(attempts, T0 + 2 * DAY);
-    let resting = 0;
-    for (let run = 0; run < 200; run++) {
-        const plan = planSkills(gens, states, 10);
-        assert.ok(plan.filter((g) => !states.has(g.key)).length >= 3);
-        assert.equal(plan.filter((g) => states.get(g.key)?.missed).length, 4);
-        resting += plan.filter((g) => states.get(g.key)?.mastered).length;
-    }
-    assert.ok(resting / 200 < 1, `${resting / 200} resting skills per batch`);
-});
-
-test("easySkills: known skills not seen for two weeks, never missed ones", () => {
-    const attempts = [
-        weakAnswers("s0", 0), ...gens.slice(1, 12).flatMap((g) => rightAnswers(g.key)),
-        ...rightAnswers("s1").map((a) => ({ ...a, at: at(20) })),
-    ];
-    const pool = easySkills(gens, skillStates(attempts, T0 + 21 * DAY), new Set(["s2"]), T0 + 21 * DAY).map((g) => g.key);
-    assert.deepEqual([...pool].sort(), gens.slice(3, 12).map((g) => g.key).sort());
+test("easySkills: only skills answered right and not missed since; the opener is a rested solid one", () => {
+    const now = T0 + 40 * DAY;
+    const states = skillStates([
+        missedOnce(gens[0]), ...solidSince(gens[1], 0), ...solidSince(gens[2], 30),
+        ans({ gen: "s3", at: at(20) }), ans({ gen: "s4", at: at(38) }),
+    ], now);
+    const keys = (avoid, opener) => [...easySkills(gens, states, new Set(avoid), opener)].map((g) => g.key);
+    assert.deepEqual(keys([], true), ["s1"]);
+    assert.deepEqual(keys(["s1"], true), ["s3"]);
+    assert.deepEqual(keys(["s1", "s3"], true), []);              // no opener rather than a repeat
+    assert.deepEqual(keys([], false), ["s3"]);                    // after a miss: getting there first
+    assert.deepEqual(keys(["s3"], false), ["s1"]);
+    assert.deepEqual(keys(["s1", "s3"], false), ["s2", "s4"]);    // always one, if there is any
 });

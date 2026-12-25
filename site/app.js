@@ -349,10 +349,10 @@ async function examFor(id, name) {
         openModal($("progress"));
         return;
     }
-    const states = skillStates(attempts);
     const known = new Map((await fetch("bank/index.json").then((r) => r.json())).generators.map((g) => [g.key, g]));
-    const gens = allKeys().map((key) => known.get(key) || { key });   // with g.added for the new-in-pool boost
-    setRungs(gens);
+    const gens = allKeys().map((key) => known.get(key) || { key });   // with g.added and g.rungs
+    setRungs(gens);                       // before skillStates: solid depends on the rungs
+    const states = skillStates(attempts);
     // the plan works in rungs (easier / aligned / harder); make_exam.py takes a rung (@r0, @r1, @r2) per skill
     const items = planSkills(gens, states, count() ?? 20)
         .map((g) => `${g.key}@r${states.get(g.key)?.level ?? START_RUNG}`).join(",");

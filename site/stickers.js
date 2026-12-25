@@ -57,7 +57,7 @@ function numbers(byKid, gens) {
             if (day === new Date(2027, 0, 1).getTime()) n.newYear = true;
             n.last = Math.max(n.last, t.getTime());
         }
-        // solid once = solid for the stickers (a skill sticker never goes away when the score fades)
+        // solid once = solid for the stickers (a skill sticker never goes away after a miss)
         for (const [key, s] of skillStates(attempts)) {
             if (s.everSolid) solid.add(key);
             if (s.turned) turned.add(key);

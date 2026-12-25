@@ -109,41 +109,42 @@ async function bankFor(gen) {
 }
 
 // ------------------------------------------------------------------ choosing questions: see smart.js
-// Which question of a skill: on the wanted rung (easier / aligned / harder compared with the contest original).
-// If that rung has no fresh question, the nearest rung that has one. Once in a while (REVIEW_RUNG) a skill the
-// child has already tried shows a question from another rung, so no rung is ever gone for good.
-const REVIEW_RUNG = 0.15;
-function withReview(rung) {
-    if (Math.random() >= REVIEW_RUNG) return rung;
-    const others = [0, 1, 2].filter((r) => r !== rung);
-    return others[Math.floor(Math.random() * others.length)];
-}
-function chooseQuestion(bank, gen, rung, free, seen) {
-    const rungOfQ = (q) => rungOf(gen, q.difficulty, q.harder, q.variant);
-    const fresh = bank.filter((q) => free(q) && !seen.has(q.id));
-    const byDistance = (list) => {
-        const best = Math.min(...list.map((q) => Math.abs(rungOfQ(q) - rung)));
-        return list.filter((q) => Math.abs(rungOfQ(q) - rung) === best);
+// Which question of a skill: on the wanted rung (easier / aligned / harder compared with the contest original), or
+// the nearest rung that has a fresh one. Then the variant the child has never had, or had longest ago, so the same
+// kind of question with other numbers comes back as late as possible. lastSeen: "skill|variant" -> time.
+function chooseQuestion(bank, gen, rung, free, seen, lastSeen) {
+    const least = (list, f) => {
+        const best = Math.min(...list.map(f));
+        return list.filter((q) => f(q) === best);
     };
-    const list = fresh.length ? byDistance(fresh) : bank.filter(free).length ? byDistance(bank.filter(free)) : bank;
-    return list[Math.floor(Math.random() * list.length)];
+    const fresh = bank.filter((q) => free(q) && !seen.has(q.id));
+    const list = fresh.length ? fresh : bank.filter(free).length ? bank.filter(free) : bank;
+    const near = least(list, (q) => Math.abs(rungOf(gen, q.difficulty, q.harder, q.variant) - rung));
+    const variants = least([...new Set(near.map((q) => q.variant))], (v) => lastSeen.get(`${gen}|${v}`) ?? 0);
+    const variant = pick(variants);
+    return pick(near.filter((q) => q.variant === variant));
 }
+const variantsSeen = (attempts) => {
+    const last = new Map();
+    for (const a of attempts) {
+        const key = `${a.gen}|${a.variant}`;
+        last.set(key, Math.max(last.get(key) ?? 0, new Date(a.at).getTime()));
+    }
+    return last;
+};
 
-// An easy question, for morale: the easier rung of a random skill the child knows and has not seen for a while
-// (smart.js easySkills), never a question the child has seen. Two easy ones open every session (then the plan
-// ramps up), and one comes right after a question answered wrong, right only on the second try, or skipped.
-const EASY_START = 2;
-async function easyQuestion(states, avoidGens, usedIds) {
-    const pool = easySkills(index.generators, states, avoidGens);
-    const g = pick(pool.length ? pool : index.generators.filter((x) => !avoidGens.has(x.key)));
+// An easy question, for morale: the easier rung of a skill the child has answered right before (smart.js
+// easySkills). One opens every session, and one comes right after every miss. null when there is none.
+async function easyQuestion(states, avoidGens, opener) {
+    const g = pick(easySkills(index.generators, states, avoidGens, opener));
     if (!g) return null;
-    const seen = new Set([...myAttempts.map((a) => a.id), ...usedIds]);
-    const q = chooseQuestion(await bankFor(g), g.key, 0, (x) => !usedIds.has(x.id), seen);
+    const seen = new Set(myAttempts.map((a) => a.id));
+    const q = chooseQuestion(await bankFor(g), g.key, 0, () => true, seen, variantsSeen(myAttempts));
     return q ? { ...q, gen: g.key, teach: g.teach, easy: true } : null;
 }
 
-// exclude: ids already in this session. The first batch also keeps the states for the summary.
-async function buildSession(profile, exclude = [], first = true) {
+// inSession: the questions already in this session (their skills do not come again). The first batch also keeps the states for the summary.
+async function buildSession(profile, inSession = [], first = true) {
     const attempts = await store.attempts(profile.id);
     const states = skillStates(attempts);
     if (first) {
@@ -151,9 +152,9 @@ async function buildSession(profile, exclude = [], first = true) {
         myAttempts = [...attempts];
         myStickers = earnedStickers(numbers([myAttempts], index.generators), index.generators);
     }
-    const seen = new Set([...attempts.map((a) => a.id), ...exclude]);
+    const seen = new Set([...attempts.map((a) => a.id), ...inSession.map((q) => q.id)]);
 
-    // Skills studied together with a parent come back early (places 2 and 3) until the child has answered them
+    // Skills studied together with a parent come back early (right after the opener) until the child has answered them
     // right on two different days; one already answered right today waits for another day. Shuffled, so with more
     // than three owed they take turns.
     if (first) {
@@ -163,22 +164,21 @@ async function buildSession(profile, exclude = [], first = true) {
     }
     const owedGens = first ? shuffle(index.generators.filter((g) => owed.has(g.key)
         && !studiedProgress(attempts, g.key, owed.get(g.key)).today)) : [];
+    const lastSeen = variantsSeen(attempts), avoid = new Set(inSession.map((q) => q.gen));
     const qs = [];
-    for (const g of planSkills(index.generators, states, BATCH, owedGens)) {
+    for (const g of planSkills(index.generators, states, BATCH, owedGens, avoid)) {
         const bank = await bankFor(g);
-        const tried = states.has(g.key);
         const owedNow = owedGens.includes(g);
         let rung = states.get(g.key)?.level ?? START_RUNG;
-        if (owedNow) rung = Math.min(rung, START_RUNG);            // a check that it stuck, not a trap: aligned at most
-        const q = chooseQuestion(bank, g.key, tried && !owedNow ? withReview(rung) : rung,
-            (x) => !qs.some((y) => y.id === x.id), seen);
+        if (owedNow) rung = Math.min(rung, ALIGNED);               // a check that it stuck, not a trap: aligned at most
+        const q = chooseQuestion(bank, g.key, rung, (x) => !qs.some((y) => y.id === x.id), seen, lastSeen);
         qs.push({ ...q, gen: g.key, teach: g.teach, retry: owedNow });
     }
-    // Keep the plan's encouraging order (smart.js): a confident start and finish, weak skills spread out.
+    // Keep the plan's order (smart.js): missed skills spread out.
     // A skill missed twice in a row starts with up to 2 warm-ups (small steps), right before its question.
     for (const g of index.generators) {
         if (!g.warmup || (states.get(g.key)?.stuck ?? 0) < 2) continue;
-        if (!first && session.some((q) => q.isWarmup && q.gen === g.key)) continue;   // once per session
+        if (!first && inSession.some((q) => q.isWarmup && q.gen === g.key)) continue;   // once per session
         const k = qs.findIndex((q) => q.gen === g.key);
         if (k < 0) continue;
         const warm = await fetch(g.warmup).then((r) => r.json());
@@ -190,23 +190,18 @@ async function buildSession(profile, exclude = [], first = true) {
         }
         qs.splice(k, 0, ...picks);
     }
-    if (first) {                                  // start easy: two easy questions of two different skills
-        const easy = [];
-        for (let i = 0; i < EASY_START; i++) {
-            const avoid = new Set([...easy, ...qs].map((q) => q.gen));
-            const q = await easyQuestion(states, avoid, new Set([...easy, ...qs].map((x) => x.id)));
-            if (q) easy.push(q);
-        }
-        qs.unshift(...easy);
+    if (first) {                                  // start with one easy question
+        const easy = await easyQuestion(states, new Set(qs.map((q) => q.gen)), true);
+        if (easy) qs.unshift(easy);
     }
     return qs;
 }
 
-/** After a miss (wrong, right only on the second try, or skipped): an easy question next, not two boosts in a row. */
-async function boostAfter(q) {
-    if (q.easy && session[pos - 1]?.easy) return;  // missed two easy ones in a row: back to the plan
+/** After a miss (wrong, right only on the second try, or skipped): an easy question next, every time, so the child
+ *  never struggles twice in a row (parent, 2026-12-25). */
+async function boostAfter() {
     const avoid = new Set(session.map((x) => x.gen));       // a skill that is not in this session yet
-    const e = await easyQuestion(sessionStates, avoid, new Set(session.map((x) => x.id)));
+    const e = await easyQuestion(sessionStates, avoid, false);
     if (e) session.splice(pos + 1, 0, e);
 }
 
@@ -271,8 +266,11 @@ let refill = null;
 function refillSoon() {
     if (refill || session.length - pos > 3) return;
     const who = profile;
-    refill = buildSession(who, session.map((q) => q.id), false)
-        .then((more) => { if (who === profile) session.push(...more); })
+    refill = buildSession(who, [...session], false)
+        .then((more) => {            // an easy question added meanwhile (boostAfter) may be one of these skills
+            const there = new Set(session.map((q) => q.gen));
+            if (who === profile) session.push(...(more.some((q) => !there.has(q.gen)) ? more.filter((q) => !there.has(q.gen)) : more));
+        })
         .catch((e) => console.error(e))
         .finally(() => { refill = null; });
 }
@@ -423,8 +421,7 @@ async function skip() {
     [...$("q-options").children].forEach((b) => { b.disabled = true; });
     const seconds = secondsSince(shownAt);
     results.push({ q, chosen: SKIPPED, correct: false });
-    await adaptLater(q, false, seconds);
-    if (!q.isWarmup) await boostAfter(q).catch((e) => console.error(e));                // an easy one next
+    if (!q.isWarmup) await boostAfter().catch((e) => console.error(e));                // an easy one next
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
         chosen: SKIPPED, correct: false, second_try: null, seconds, hinted, at: new Date().toISOString(),
@@ -454,9 +451,7 @@ async function settle(q, chosen, correct, secondTry, picked, right) {
         if (j === picked) { b.setAttribute("aria-pressed", "true"); if (!right) b.classList.add("kt-choice--danger"); }
     });
     results.push({ q, chosen, correct });
-    // The same skill later in this session: one rung up after a right answer, one down after a wrong one.
-    await adaptLater(q, correct, seconds);
-    if (!correct && !q.isWarmup) await boostAfter(q).catch((e) => console.error(e));   // an easy one next
+    if (!correct && !q.isWarmup) await boostAfter().catch((e) => console.error(e));   // an easy one next
     let saveNote = "";
     const attempt = {
         id: q.id, gen: q.gen, variant: q.variant, difficulty: q.difficulty, harder: q.harder,
@@ -532,19 +527,6 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     e.stopPropagation();
 }, true);
-
-async function adaptLater(q, correct, seconds) {
-    if (q.isWarmup) return;
-    const k = session.findIndex((x, j) => j > pos && x.gen === q.gen && !x.isWarmup);
-    if (k < 0) return;
-    const cur = rungOf(q.gen, q.difficulty, q.harder, q.variant);
-    const step = correct ? (hinted || isGuess(q.difficulty, seconds) ? 0 : 1) : -1;
-    const rung = Math.max(0, Math.min(TOP_RUNG, cur + step));
-    const bank = await bankFor(index.generators.find((g) => g.key === q.gen));
-    const used = new Set(session.map((x) => x.id));
-    const pick = chooseQuestion(bank, q.gen, rung, (x) => !used.has(x.id), new Set());
-    if (pick && !used.has(pick.id)) session[k] = { ...pick, gen: q.gen, teach: session[k].teach };
-}
 
 // Encouraging words, never numbers or points (parent, 2026-11-14): streaks of right answers, a hard part,
 // a comeback after misses, a skill that was tricky before. Warm-ups only get a plain "Right!".

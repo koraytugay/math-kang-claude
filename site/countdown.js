@@ -136,6 +136,7 @@ async function start(s) {
             fetch("bank/index.json", { cache: "no-store" }).then((r) => r.json()),
             ...KIDS.map((k) => fetchAttempts(s.db, k)),
         ]);
+        setRungs(index.generators);       // solid depends on the rungs
         render(numbers(byKid, index.generators), daysLeft, index.generators);
         $("loading").hidden = true;
         $("content").hidden = false;

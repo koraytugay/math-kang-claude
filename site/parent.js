@@ -23,7 +23,7 @@ const day = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", d
 // Text only; a space where a paragraph, list item or line ends (so "rule.Next rule" stays apart).
 const plain = (html) => { const d = el("div"); d.innerHTML = html.replace(/<\/(p|li)>|<br\s*\/?>/gi, " $&"); return d.textContent.replace(/\s+/g, " ").trim(); };
 
-/** needs work / getting there / solid, from the score (smart.js). */
+/** needs work / getting there / solid (smart.js). */
 function status(s) {
     if (!s) return ["Not tried yet", "kt-badge"];
     if (s.status === "needs work") return ["Needs work", "kt-badge kt-badge--soft-danger"];
@@ -66,13 +66,13 @@ async function show(k) {
         seen.add(g.key);
         const s = states.get(g.key);
         focus.append(el("span", "kt-chip", `${g.label} · ${g.keywords[0] || ""} · ${s ? status(s)[0].toLowerCase() : "new"}`));
-        // (in the order the session asks them: a confident start and finish)
+        // (in the order the session asks them, after one easy question)
     }
 
     // skills, weakest first
     const order = { "Needs work": 0, "Getting there": 1, Solid: 2, "Not tried yet": 3 };
     const rows = gens.map((g) => ({ g, s: states.get(g.key) }))
-        .sort((a, b) => order[status(a.s)[0]] - order[status(b.s)[0]] || (a.s?.score ?? 0) - (b.s?.score ?? 0)
+        .sort((a, b) => order[status(a.s)[0]] - order[status(b.s)[0]] || (a.s?.run ?? 0) - (b.s?.run ?? 0)
             || a.g.label.localeCompare(b.g.label));
     const body = $("skills");
     body.innerHTML = "";
@@ -90,7 +90,7 @@ async function show(k) {
             el("td", "kt-num", mine.length ? `${Math.round((100 * right) / mine.length)}%` : ""),
             el("td", "kt-num"),
             el("td", null, s ? day(s.last) : ""),
-            el("td", "kt-num", s ? String(s.score) : ""),
+            el("td", "kt-num", s ? String(s.run) : ""),
         ];
         cells[2].append(badge);
         if (skipped) cells[6].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
@@ -392,7 +392,7 @@ async function pdfSkills() {
         const states = skillStates(attempts);
         const [studied, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
         for (const it of studyItems(real, states, studied, removed)) add(it.studied || it.learned ? done : open, it.a.gen);
-        for (const [key, st] of states) if (status(st)[0] !== "Solid") weak.set(key, Math.min(weak.get(key) ?? 1e9, st.score));
+        for (const [key, st] of states) if (status(st)[0] !== "Solid") weak.set(key, Math.min(weak.get(key) ?? 1e9, st.missed ? -1 : st.run));
     }
     const known = new Set(index.generators.map((g) => g.key));
     const byCount = (m) => [...m].filter(([key]) => known.has(key)).sort((x, y) => y[1] - x[1]).map(([key]) => key);
