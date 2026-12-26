@@ -32,6 +32,7 @@ function status(s) {
 }
 
 async function show(k) {
+    if (k !== kid) ticked.clear();              // a run is for one child
     kid = k;
     document.querySelectorAll("#kids .kt-nav__link").forEach((b) => b.classList.toggle("is-active", b.dataset.id === k.id));
     $("loading").hidden = false;
@@ -79,6 +80,12 @@ async function show(k) {
         const tr = el("tr");
         const [label, cls] = status(s);
         const badge = el("span", cls, label);
+        const box = el("input"), first = el("td");
+        box.type = "checkbox";
+        box.dataset.key = g.key;
+        box.setAttribute("aria-label", `Select ${g.label}`);
+        box.onchange = () => { if (box.checked) ticked.add(g.key); else ticked.delete(g.key); renderRun(); };
+        first.append(box);
         const cells = [
             el("td", null, `${g.label} · ${g.keywords[0] || ""}`), el("td", "kt-text-secondary", g.skill),
             el("td"), el("td", null, s ? LEVEL_NAME[s.level] : ""),
@@ -90,9 +97,10 @@ async function show(k) {
         ];
         cells[2].append(badge);
         if (skipped) cells[6].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
-        tr.append(...cells);
+        tr.append(first, ...cells);
         body.append(tr);
     }
+    renderRun();
 
     // the exact questions to study together (studyItems): Solid skills and removed questions are left out
     const [done, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
@@ -111,6 +119,34 @@ async function show(k) {
     $("loading").hidden = true;
     $("content").hidden = false;
 }
+
+// ------------------------------------------------------------------ a practice run of the ticked skills
+// The link holds the child and the skills (smart.js runQuery), nothing is saved; practice.js runs it.
+const ticked = new Set();        // generator keys
+const boxes = () => [...$("skills").querySelectorAll("input[type=checkbox]")];
+function renderRun() {
+    const all = $("run-all"), n = ticked.size;
+    for (const b of boxes()) b.checked = ticked.has(b.dataset.key);
+    all.checked = n > 0 && n === boxes().length;
+    all.indeterminate = n > 0 && !all.checked;
+    $("run").hidden = !n;
+    $("run-copy").textContent = "Copy link";
+    if (!n) return;
+    $("run-count").textContent = `Practice run for ${kid.name}: ${n} skill${n === 1 ? "" : "s"}, ${RUN_LENGTH} questions`;
+    $("run-link").value = new URL(`practice.html${runQuery(kid.id, index.generators.filter((g) => ticked.has(g.key)))}`, location.href).href;
+}
+$("run-all").onchange = (e) => {
+    ticked.clear();
+    if (e.target.checked) for (const b of boxes()) ticked.add(b.dataset.key);
+    renderRun();
+};
+$("run-clear").onclick = () => { ticked.clear(); renderRun(); };
+$("run-link").onclick = () => $("run-link").select();
+$("run-copy").onclick = async () => {
+    $("run-link").select();
+    try { await navigator.clipboard.writeText($("run-link").value); $("run-copy").textContent = "Copied"; }
+    catch { $("run-copy").textContent = "Press Cmd+C to copy"; }          // the link is selected
+};
 
 // ------------------------------------------------------------------ sessions
 // The attempts table has no session column: answers less than SESSION_GAP apart are one session. A session

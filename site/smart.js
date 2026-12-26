@@ -180,6 +180,33 @@ function nextPick(gens, states, log, studied = [], once = false, now = Date.now(
     return rest.length ? { g: varied(rest), rung: Math.min(st(rest[0]).level, ALIGNED), from: "solid" } : null;
 }
 
+// ------------------------------------------------------------------ a practice run made by the parent
+// The parent ticks skills on the parent page and shares a link (practice.html?profile=...&skills=...): RUN_LENGTH
+// questions of only those skills, in random order, at the child's own level (parent, 2026-12-26).
+const RUN_LENGTH = 20;
+/** Short name of a skill in a link: set-03/by_level/Grade_03-04/y2002_q06 -> 03-34-2002-06. */
+const linkCode = (key) => key.replace(/^set-(\d+)\/by_level\/[A-Za-z]+_0?(\d+)-0?(\d+)(?:_[A-Za-z]+)?\/y(\d+)_q(\d+)$/, "$1-$2$3-$4-$5");
+const runQuery = (profileId, gens) => `?profile=${encodeURIComponent(profileId)}&skills=${gens.map((g) => encodeURIComponent(linkCode(g.key))).join(".")}`;
+/** The skills of a link's skills=... part; ones that no longer exist are left out. */
+const runSkills = (gens, text) => { const codes = new Set((text || "").split(".")); return gens.filter((g) => codes.has(linkCode(g.key))); };
+/** The rungs a child may get in a run: solid -> aligned or harder, everything else -> easier or aligned. */
+const runRungs = (s) => (s?.solid ? [ALIGNED, TOP_RUNG] : [0, ALIGNED]);
+/**
+ * The next question of a run: {g, rung, from}, or null when it is over. Random, but every skill comes once before one
+ * comes again, and never the same one twice in a row (unless it is the only one). states: with this run's answers.
+ */
+function runPick(gens, states, log) {
+    if (!gens.length || log.length >= RUN_LENGTH) return null;
+    const times = (g) => log.filter((x) => x.gen === g.key).length;
+    const others = gens.length > 1 ? gens.filter((g) => g.key !== log.at(-1)?.gen) : gens;
+    const fewest = Math.min(...others.map(times));
+    const list = others.filter((g) => times(g) === fewest), g = list[Math.floor(Math.random() * list.length)];
+    const s = states.get(g.key);
+    const rung = !s?.solid ? Math.min(s?.level ?? START_RUNG, ALIGNED)
+        : hasRung(g.key, TOP_RUNG) && Math.random() < 0.5 ? TOP_RUNG : ALIGNED;
+    return { g, rung, from: "run" };
+}
+
 /** n picks in a row, as if every answer were right: a paper exam, and the parent page's look ahead. */
 function planSession(gens, states, n, once = false) {
     const log = [], out = [];

@@ -137,6 +137,7 @@ const variantsSeen = (attempts) => {
 async function openSession(who) {
     const attempts = await store.attempts(who.id);
     sessionStates = skillStates(attempts);
+    openAttempts = attempts;
     myAttempts = [...attempts];
     myStickers = earnedStickers(numbers([myAttempts], index.generators), index.generators);
     // Skills studied together with a parent come back early (right after the first question) until the child has
@@ -151,6 +152,7 @@ async function openSession(who) {
 
 /** Pick the next question (smart.js nextPick) from this session's answers so far (results), and add it to the session. */
 async function planNext() {
+    if (run) return planRun();
     const mine = session, log = results.map((r) => ({ ...r.q.pick, gen: r.q.gen, clean: r.clean, missed: !r.correct }));
     const p = nextPick(index.generators, sessionStates, log, owedGens);
     if (!p) return;
@@ -158,6 +160,26 @@ async function planNext() {
     const used = [...myAttempts, ...results.map((r) => ({ gen: r.q.gen, variant: r.q.variant, at: Date.now() }))];
     const q = chooseQuestion(await bankFor(p.g), p.g.key, p.rung, () => true, seen, variantsSeen(used));
     if (mine === session) mine.push({ ...q, gen: p.g.key, teach: p.g.teach, pick: { rung: p.rung, from: p.from, opener: p.opener } });
+}
+
+// A run made by the parent (the link's skills=..., smart.js runPick): only these skills, RUN_LENGTH questions.
+let run = null, openAttempts = [];               // the run's skills; this child's answers before this session
+const runOver = () => !!run && results.length >= RUN_LENGTH;
+async function planRun() {
+    const mine = session;
+    // the skills' levels with this session's answers (a right answer that was not clean counts like one with a hint)
+    const answered = results.map((r) => ({ gen: r.q.gen, variant: r.q.variant, difficulty: r.q.difficulty, harder: r.q.harder,
+        correct: r.correct, hinted: r.correct && !r.clean, at: Date.now() }));
+    const states = skillStates([...openAttempts, ...answered]);
+    const p = runPick(run, states, answered);
+    if (!p) return;
+    const seen = new Set([...openAttempts.map((a) => a.id), ...mine.map((q) => q.id)]);
+    const bank = await bankFor(p.g), rungs = runRungs(states.get(p.g.key));
+    // no fresh question at the wanted rung: another one the child's level allows, and only then any other
+    const allowed = (q) => rungs.includes(rungOf(p.g.key, q.difficulty, q.harder, q.variant));
+    const free = bank.some((q) => allowed(q) && !seen.has(q.id)) ? allowed : () => true;
+    const q = chooseQuestion(bank, p.g.key, p.rung, free, seen, variantsSeen([...openAttempts, ...answered]));
+    if (mine === session) mine.push({ ...q, gen: p.g.key, teach: p.g.teach, pick: { rung: p.rung, from: p.from } });
 }
 
 // ------------------------------------------------------------------ screens
@@ -184,7 +206,7 @@ let myAttempts = [], myStickers = new Set();      // this child's answers and st
 
 async function start(p) {
     profile = p;
-    try { history.replaceState(null, "", `?profile=${encodeURIComponent(p.name)}`); } catch { /* file:// */ }
+    try { history.replaceState(null, "", run ? runQuery(p.id, run) : `?profile=${encodeURIComponent(p.name)}`); } catch { /* file:// */ }
     show("play");
     $("q-text").textContent = "Getting your questions ready…";
     $("q-fig").innerHTML = ""; $("q-after").textContent = ""; $("q-options").innerHTML = "";
@@ -495,6 +517,7 @@ function cheer(q, correct, right) {   // only after a right answer
 
 async function next() {
     if (pos >= results.length) return;             // a double click: already on its way
+    if (runOver()) { finish(); return; }
     const mine = session;
     pos++;
     if (pos >= session.length) {                   // still being picked: wait for it, and try once more if that failed
@@ -539,6 +562,7 @@ function finish() {
         c.append(s);
         box.append(c);
     }
+    $("keep").hidden = runOver();                  // a run ends by itself; Start over makes a new one
     show("done");
 }
 
@@ -632,7 +656,7 @@ $("next").onclick = next;
 $("skip").onclick = skip;
 $("check").onclick = check;
 $("hint-btn").onclick = () => { if ($("feedback").hidden && $("hint").hidden) showHint(); };
-$("quit").onclick = () => (results.length ? finish() : (show("who"), renderProfiles(), clearProfileUrl()));
+$("quit").onclick = () => (results.length ? finish() : (run = null, show("who"), renderProfiles(), clearProfileUrl()));
 $("again").onclick = () => start(profile);
 // Keep practising: back to the same session, at the next question if this one was answered.
 $("keep").onclick = () => { show("play"); if (!$("feedback").hidden) next(); };
@@ -654,9 +678,14 @@ function connect(secrets) {
     $("lock").hidden = true;
     $("who").hidden = false;
     // ?profile=Deniz opens that child's practice straight away
-    const wanted = new URLSearchParams(location.search).get("profile")?.toLowerCase();
+    const params = new URLSearchParams(location.search), wanted = params.get("profile")?.toLowerCase();
     const p = PROFILES.find((x) => x.name.toLowerCase() === wanted || x.id === wanted);
-    if (p && index) { start(p); return; }
+    if (p && index) {
+        const skills = runSkills(index.generators, params.get("skills"));      // a run made on the parent page
+        run = skills.length ? skills : null;
+        start(p);
+        return;
+    }
     renderProfiles().catch((e) => {
         $("profiles").innerHTML = "";
         const a = el("div", "kt-alert kt-alert--danger", `Could not reach the database: ${e.message}`);
