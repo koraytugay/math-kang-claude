@@ -69,6 +69,10 @@ on:
         description: 'Austrian Kangaroo 2025, Ecolier Grade 3-4: runners on a circle, bracelet'
         type: boolean
         default: false
+      ikmc_2018:
+        description: 'International Kangaroo (IKMC) 2018, Ecolier Grade 3-4: flipping a tile, growing squares, numbers that may not touch'
+        type: boolean
+        default: false
       ikmc_2020:
         description: 'International Kangaroo (IKMC) 2020, Ecolier Grade 3-4: touching regions, fence poles, meeting on stairs, secret number, crown tokens, stick squares, no two alike, cutting keys, biggest result'
         type: boolean
@@ -145,6 +149,7 @@ jobs:
           if [ "${{ inputs.austria_2023 }}" = "true" ]; then SOURCES+=("set-01/2023"); fi
           if [ "${{ inputs.austria_2024 }}" = "true" ]; then SOURCES+=("set-01/2024"); fi
           if [ "${{ inputs.austria_2025 }}" = "true" ]; then SOURCES+=("set-01/2025"); fi
+          if [ "${{ inputs.ikmc_2018 }}" = "true" ]; then SOURCES+=("set-02/2018"); fi
           if [ "${{ inputs.ikmc_2020 }}" = "true" ]; then SOURCES+=("set-02/2020"); fi
           if [ "${{ inputs.canada_2021 }}" = "true" ]; then SOURCES+=("set-03/2021"); fi
           if [ "${{ inputs.canada_2022 }}" = "true" ]; then SOURCES+=("set-03/2022"); fi

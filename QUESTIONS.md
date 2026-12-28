@@ -113,6 +113,14 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | 2025 Q10 | runners on a circle, meeting on a circle | Running towards each other around a circle: between two meetings they cover one whole lap together | [PDF](output/previews/set-01/by_level/Grade_03-04_Ecolier/y2025_q10.pdf) |
 | 2025 Q21 | bracelet, loops and neighbours | Closed loops: groups of neighbours can wrap around the start; recognise the same bracelet turned | [PDF](output/previews/set-01/by_level/Grade_03-04_Ecolier/y2025_q21.pdf) |
 
+## International Kangaroo (IKMC) 2018, Ecolier Grade 3-4
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2018 Q21 | flipping a tile, mirror images, over the edge | A flip over an edge is a mirror image: the picture at the thick edge stays at that edge, the picture furthest from it goes to the far side. Do one flip at a time and draw it | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2018_q21.pdf) |
+| 2018 Q22 | growing squares, find the sides, area | Go from square to square: a side is as long as the sides it lies along together, and what is left over is found by taking away. Multiply width by height only at the end | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2018_q22.pdf) |
+| 2018 Q23 | numbers that may not touch, neighbouring cells, consecutive numbers | Look at the cell that touches the most other cells: the number before and the number after the one you write there both need a cell that does not touch it | [PDF](output/previews/set-02/by_level/Class_03-04_Ecolier/y2018_q23.pdf) |
+
 ## International Kangaroo (IKMC) 2020, Ecolier Grade 3-4
 
 | Question | Keywords | What it practises | Preview |
