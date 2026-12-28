@@ -7,6 +7,10 @@ Every generator x variant x seed (normal and harder) becomes one question with i
 The id "<generator>|<variant>|<seed>|h0/h1" always rebuilds the same question. generate() runs
 Question.validate(), so every exported answer has passed the generator's independent answer check.
 
+The generators run on every core, and finished questions are kept in .bank-cache/ (the Publish workflow saves
+it between runs): a generator is only run again when something its questions depend on has changed, see
+fingerprint(). Delete .bank-cache/ to rebuild everything.
+
     _site/bank/index.json            the skills: key, label, contest, keywords, skill, topics, file, count
     _site/bank/<key with __>.json    the questions of one generator
     _site/bank/<key>.teach.json      its "How to think about it" page, when the generator has teach()
@@ -14,13 +18,17 @@ Question.validate(), so every exported answer has passed the generator's indepen
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import platform
 import subprocess
 import random
 import re
 import sys
 import zlib
+from concurrent.futures import ProcessPoolExecutor
+from importlib import metadata
 from pathlib import Path
 
 from reportlab.graphics import renderSVG
@@ -35,6 +43,7 @@ from kangaroo.registry import RUNG_NAMES, load_generators, read_pool  # noqa: E4
 
 OUT = ROOT / "_site" / "bank"
 SEEDS = int(os.environ.get("BANK_SEEDS", "20"))
+CACHE = ROOT / ".bank-cache"
 
 
 def svg(drawing) -> str | None:
@@ -127,22 +136,82 @@ def added_ms(g) -> int:
         return 0
 
 
+# ------------------------------------------------------------------ run each generator, or reuse its questions
+def shared_fingerprint() -> str:
+    """Everything the questions of ALL generators depend on: kangaroo/, this file, the number of seeds, Python and
+    the libraries that draw."""
+    h = hashlib.sha256()
+    for f in sorted((ROOT / "kangaroo").rglob("*.py")) + [Path(__file__).resolve()]:
+        h.update(f"{f.relative_to(ROOT)}\n".encode() + f.read_bytes() + b"\0")
+    h.update(repr((SEEDS, sys.version, platform.system(), platform.machine(),
+                   [(p, metadata.version(p)) for p in ("reportlab", "pillow")])).encode())
+    return h.hexdigest()
+
+
+def fingerprint(key: str, shared: str) -> str:
+    """Changes whenever the questions of this generator could change (generators only import from kangaroo/)."""
+    return hashlib.sha256(shared.encode() + key.encode() + (ROOT / "generators" / f"{key}.py").read_bytes()).hexdigest()
+
+
+_GENS = None
+
+
+def build(key: str) -> dict:
+    """The finished files of one generator, as JSON texts. Runs in a worker process."""
+    global _GENS
+    if _GENS is None:
+        _GENS = load_generators()
+    g = _GENS[key]
+    qs, warm, page = export(g), warmups(g), teach(g)
+    pack = lambda v: json.dumps(v, separators=(",", ":")) if v else None                          # noqa: E731
+    return {"count": len(qs), "questions": json.dumps(qs, separators=(",", ":")), "warmup": pack(warm), "teach": pack(page)}
+
+
+def cached(path: Path, mark: str) -> dict | None:
+    """The kept questions, if they were made from exactly the same code; None if not, or if the file is damaged."""
+    try:
+        kept = json.loads(path.read_text())
+        return kept["built"] if kept["fingerprint"] == mark else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def build_all(keys: list[str]) -> dict[str, dict]:
+    """{key: finished files}. A generator that fails stops everything, so a broken bank is never published."""
+    CACHE.mkdir(exist_ok=True)
+    shared = shared_fingerprint()
+    marks = {k: fingerprint(k, shared) for k in keys}
+    path = lambda k: CACHE / f"{k.replace('/', '__')}.json"                                       # noqa: E731
+    built = {k: b for k in keys if (b := cached(path(k), marks[k]))}
+    todo = [k for k in keys if k not in built]
+    print(f"Question bank: {len(built)} generators reused, {len(todo)} to build", flush=True)
+    if todo:
+        with ProcessPoolExecutor() as pool:
+            for k, b in zip(todo, pool.map(build, todo)):
+                built[k] = b
+                tmp = path(k).with_suffix(".tmp")          # never a half-written file under the real name
+                tmp.write_text(json.dumps({"fingerprint": marks[k], "built": b}))
+                tmp.replace(path(k))
+    return built
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     gens, pool = load_generators(), read_pool()
+    contests = _contests(gens, pool)
+    built = build_all([g.key for *_, gs in contests for g in gs])
     index, total = [], 0
-    for set_, year, level, gs in _contests(gens, pool):
+    for set_, year, level, gs in contests:
         cname = CONTESTS.get(set_, (set_, set_))[1]
         for g in gs:
-            qs = export(g)
+            b = built[g.key]
+            warm, page = b["warmup"], b["teach"]
             name = g.key.replace("/", "__") + ".json"
-            (OUT / name).write_text(json.dumps(qs, separators=(",", ":")))
-            warm = warmups(g)
+            (OUT / name).write_text(b["questions"])
             if warm:
-                (OUT / name.replace(".json", ".warmup.json")).write_text(json.dumps(warm, separators=(",", ":")))
-            page = teach(g)
+                (OUT / name.replace(".json", ".warmup.json")).write_text(warm)
             if page:
-                (OUT / name.replace(".json", ".teach.json")).write_text(json.dumps(page, separators=(",", ":")))
+                (OUT / name.replace(".json", ".teach.json")).write_text(page)
             index.append({"key": g.key, "label": f"{year} Q{int(g.name[7:9])}",
                           "contest": f"{cname} {year}", "pill": f"Set {set_.split('-')[-1]} · {year}",
                           "level": _level(level), "keywords": g.meta.get("keywords", []),
@@ -151,10 +220,10 @@ def main() -> None:
                           "rungs": [RUNG_NAMES.index(r) for r in g.rungs],
                           "vr": {v.__name__: [RUNG_NAMES.index(g.question_rung(v, h)) for h in (False, True)]
                                  for v in g.variants},
-                          "file": f"bank/{name}", "count": len(qs), "added": added_ms(g),
+                          "file": f"bank/{name}", "count": b["count"], "added": added_ms(g),
                           "teach": f"bank/{name.replace('.json', '.teach.json')}" if page else None,
                           "warmup": f"bank/{name.replace('.json', '.warmup.json')}" if warm else None})
-            total += len(qs)
+            total += b["count"]
     (OUT / "index.json").write_text(json.dumps({"generators": index}, indent=1))
     size = sum(f.stat().st_size for f in OUT.iterdir()) // 1024
     print(f"Wrote {OUT}: {len(index)} generators, {total} questions, {size} KB")

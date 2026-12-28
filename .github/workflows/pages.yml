@@ -34,6 +34,15 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
+      # The finished questions of earlier runs. site/bank.py reuses a generator's questions only when nothing they
+      # depend on has changed (it checks this itself), so an old cache is safe. The key is new every time, so the
+      # cache is saved after every publish; restore-keys picks the newest one.
+      - uses: actions/cache@v4
+        with:
+          path: .bank-cache
+          key: bank-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bank-
+
       - name: Build the site (example pictures, question list, practice question bank)
         run: |
           python -m pip install --upgrade pip
