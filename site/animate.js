@@ -1,5 +1,6 @@
 // Plays an animated solution (kangaroo/anim.py): actors with a state, steps with a caption and phases of moves.
 // The child clicks through the steps: Next shows the next one (its moves run once), Previous goes back at once.
+// While the moves of a step run, Next is disabled (the kids clicked it again and again, thinking nothing happened).
 // Nothing plays by itself. The state after every step is worked out first, so the buttons jump between known states.
 "use strict";
 
@@ -139,6 +140,8 @@ const Animate = (() => {
             const phases = scene.steps[i].do, ms = scene.steps[i].ms * FASTER || PHASE;
             if (still() || !phases.length) return;
             draw(starts[i]);
+            const focused = document.activeElement === next;
+            next.disabled = true;                           // until the moves are done
             let k = 0, from = starts[i], t0 = null;
             const tick = (now) => {
                 t0 ??= now;
@@ -146,7 +149,11 @@ const Animate = (() => {
                 draw(during(from, phases[k], ease(t)));
                 if (t === 1) {
                     from = during(from, phases[k], 1); k++; t0 = null;
-                    if (k === phases.length) return;
+                    if (k === phases.length) {
+                        next.disabled = at === last;
+                        if (focused && !next.disabled) next.focus();       // keyboard: a disabled button loses the focus
+                        return;
+                    }
                 }
                 frame = requestAnimationFrame(tick);
             };
