@@ -137,7 +137,7 @@ const statusOf = new Map();      // generator key -> status label of the child s
 const FILTERS = [
     { of: pointsOf, on: new Set(), pills: [[3, "3 point questions"], [4, "4 point questions"], [5, "5 point questions"]] },
     { of: levelOf, on: new Set(), pills: [["3/4", "Level 3/4"], ["5/6", "Level 5/6"]] },
-    { of: (key) => statusOf.get(key), on: new Set(), pills: ["Needs work", "Getting there", "Solid"].map((x) => [x, x]) },
+    { of: (key) => statusOf.get(key), on: new Set(), pills: ["Needs work", "Getting there", "Solid", "Not tried yet"].map((x) => [x, x]) },
 ];
 const passes = (key) => FILTERS.every((f) => !f.on.size || f.on.has(f.of(key)));
 const filterCount = el("span", "kt-text-secondary");
