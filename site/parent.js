@@ -78,6 +78,7 @@ async function show(k) {
         const right = mine.filter((a) => a.correct).length;
         const skipped = mine.filter((a) => a.chosen < 0).length;
         const tr = el("tr");
+        tr.dataset.key = g.key;
         const [label, cls] = status(s);
         const badge = el("span", cls, label);
         const box = el("input"), first = el("td");
@@ -100,7 +101,7 @@ async function show(k) {
         tr.append(first, ...cells);
         body.append(tr);
     }
-    renderRun();
+    applyFilters();
 
     // the exact questions to study together (studyItems): Solid skills and removed questions are left out
     const [done, removed] = await Promise.all([notesSet(k.id, "studied"), notesSet(k.id, "removed")]);
@@ -120,24 +121,63 @@ async function show(k) {
     $("content").hidden = false;
 }
 
+// ------------------------------------------------------------------ filters of the skills table
+// Pills that switch on and off: points (the contest part the question comes from) and level. Pills of one group
+// add up (3 or 4 points), the groups narrow each other (3 points and Level 5/6); a group with none on shows all.
+// Grade 3-4 contests have 8 questions per part, Grade 5-6 contests 10.
+const levelOf = (key) => (key.includes("05-06") ? "5/6" : "3/4");
+const pointsOf = (key) => {
+    const n = Number(key.match(/_q(\d+)$/)[1]), part = levelOf(key) === "5/6" ? 10 : 8;
+    return n <= part ? 3 : n <= 2 * part ? 4 : 5;
+};
+const FILTERS = [
+    { of: pointsOf, on: new Set(), pills: [[3, "3 point questions"], [4, "4 point questions"], [5, "5 point questions"]] },
+    { of: levelOf, on: new Set(), pills: [["3/4", "Level 3/4"], ["5/6", "Level 5/6"]] },
+];
+const passes = (key) => FILTERS.every((f) => !f.on.size || f.on.has(f.of(key)));
+const filterCount = el("span", "kt-text-secondary");
+for (const f of FILTERS) {
+    for (const [value, label] of f.pills) {
+        const b = el("button", "kt-btn kt-btn--sm kt-btn--pill", label);
+        b.type = "button";
+        b.setAttribute("aria-pressed", "false");
+        b.onclick = () => {
+            const on = !f.on.has(value);
+            if (on) f.on.add(value); else f.on.delete(value);
+            b.setAttribute("aria-pressed", String(on));
+            b.classList.toggle("kt-btn--primary", on);
+            applyFilters();
+        };
+        $("filters").append(b);
+    }
+}
+$("filters").append(filterCount);
+function applyFilters() {
+    const rows = [...$("skills").rows];
+    for (const tr of rows) tr.hidden = !passes(tr.dataset.key);
+    filterCount.textContent = `${rows.filter((tr) => !tr.hidden).length} of ${rows.length} skills`;
+    renderRun();
+}
+
 // ------------------------------------------------------------------ a practice run of the ticked skills
 // The link holds the child and the skills (smart.js runQuery), nothing is saved; practice.js runs it.
+// Ticks stay when a filter hides their row; the box in the table head ticks only the rows that show.
 const ticked = new Set();        // generator keys
 const boxes = () => [...$("skills").querySelectorAll("input[type=checkbox]")];
 function renderRun() {
-    const all = $("run-all"), n = ticked.size;
+    const all = $("run-all"), n = ticked.size, shown = boxes().filter((b) => passes(b.dataset.key));
+    const on = shown.filter((b) => ticked.has(b.dataset.key)).length, hidden = n - on;
     for (const b of boxes()) b.checked = ticked.has(b.dataset.key);
-    all.checked = n > 0 && n === boxes().length;
-    all.indeterminate = n > 0 && !all.checked;
+    all.checked = on > 0 && on === shown.length;
+    all.indeterminate = on > 0 && !all.checked;
     $("run").hidden = !n;
     $("run-copy").textContent = "Copy link";
     if (!n) return;
-    $("run-count").textContent = `Practice run for ${kid.name}: ${n} skill${n === 1 ? "" : "s"}, ${RUN_LENGTH} questions`;
+    $("run-count").textContent = `Practice run for ${kid.name}: ${n} skill${n === 1 ? "" : "s"}${hidden ? ` (${hidden} hidden by the filters)` : ""}, ${RUN_LENGTH} questions`;
     $("run-link").value = new URL(`practice.html${runQuery(kid.id, index.generators.filter((g) => ticked.has(g.key)))}`, location.href).href;
 }
 $("run-all").onchange = (e) => {
-    ticked.clear();
-    if (e.target.checked) for (const b of boxes()) ticked.add(b.dataset.key);
+    for (const { dataset: { key } } of boxes()) if (passes(key)) { if (e.target.checked) ticked.add(key); else ticked.delete(key); }
     renderRun();
 };
 $("run-clear").onclick = () => { ticked.clear(); renderRun(); };
