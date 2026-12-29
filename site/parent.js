@@ -88,7 +88,7 @@ async function show(k) {
         box.onchange = () => { if (box.checked) ticked.add(g.key); else ticked.delete(g.key); renderRun(); };
         first.append(box);
         const cells = [
-            el("td", null, `${g.label} · ${g.keywords[0] || ""}`), el("td", "kt-text-secondary", g.skill),
+            el("td", null, `${g.label} · ${g.keywords[0] || ""}`),
             el("td"), el("td", null, s ? LEVEL_NAME[s.level] : ""),
             el("td", "kt-num", mine.length ? String(mine.length) : ""),
             el("td", "kt-num", mine.length ? `${Math.round((100 * right) / mine.length)}%` : ""),
@@ -96,8 +96,8 @@ async function show(k) {
             el("td", null, s ? day(s.last) : ""),
             el("td", "kt-num", s ? String(s.run) : ""),
         ];
-        cells[2].append(badge);
-        if (skipped) cells[6].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
+        cells[1].append(badge);
+        if (skipped) cells[5].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
         tr.append(first, ...cells);
         body.append(tr);
     }
