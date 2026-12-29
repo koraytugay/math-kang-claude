@@ -321,3 +321,4 @@ restore window of the free plan is 6 hours, and mk_site cannot delete anything).
 - 2026-12-28 (animations): Next is disabled while the moves of a step run (parent: the kids clicked it several times, thinking nothing happened, and skipped steps). Previous still works at any time.
 - 2026-12-29 (parent view): pills above the Skills table filter it by points (3 / 4 / 5: Q1-8, 9-16, 17-24 at Grade 3-4; Q1-10, 11-20, 21-30 at Grade 5-6) and level (3/4, 5/6). Any number can be on; none on in a group shows all. Ticked skills stay ticked when hidden (the run card says how many); the box in the table head ticks only the rows that show.
 - 2026-12-29 (parent view, later): the "What it practises" column is gone from the Skills table (parent: never reads it).
+- 2026-12-29 (parent view, rows): a click anywhere on a row of the Skills table ticks or unticks it (parent: the checkbox is too small to hit).

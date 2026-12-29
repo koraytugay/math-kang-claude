@@ -77,7 +77,7 @@ async function show(k) {
         const mine = real.filter((a) => a.gen === g.key);
         const right = mine.filter((a) => a.correct).length;
         const skipped = mine.filter((a) => a.chosen < 0).length;
-        const tr = el("tr");
+        const tr = el("tr", "is-clickable");
         tr.dataset.key = g.key;
         const [label, cls] = status(s);
         const badge = el("span", cls, label);
@@ -87,6 +87,7 @@ async function show(k) {
         box.setAttribute("aria-label", `Select ${g.label}`);
         box.onchange = () => { if (box.checked) ticked.add(g.key); else ticked.delete(g.key); renderRun(); };
         first.append(box);
+        tr.onclick = (e) => { if (e.target !== box) box.click(); };      // anywhere on the row ticks it
         const cells = [
             el("td", null, `${g.label} · ${g.keywords[0] || ""}`),
             el("td"), el("td", null, s ? LEVEL_NAME[s.level] : ""),
