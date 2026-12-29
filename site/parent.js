@@ -71,6 +71,8 @@ async function show(k) {
     const rows = gens.map((g) => ({ g, s: states.get(g.key) }))
         .sort((a, b) => order[status(a.s)[0]] - order[status(b.s)[0]] || (a.s?.run ?? 0) - (b.s?.run ?? 0)
             || a.g.label.localeCompare(b.g.label));
+    statusOf.clear();
+    for (const { g, s } of rows) statusOf.set(g.key, status(s)[0]);
     const body = $("skills");
     body.innerHTML = "";
     for (const { g, s } of rows) {
@@ -123,7 +125,7 @@ async function show(k) {
 }
 
 // ------------------------------------------------------------------ filters of the skills table
-// Pills that switch on and off: points (the contest part the question comes from) and level. Pills of one group
+// Pills that switch on and off: points (the contest part the question comes from), level and the child's status. Pills of one group
 // add up (3 or 4 points), the groups narrow each other (3 points and Level 5/6); a group with none on shows all.
 // Grade 3-4 contests have 8 questions per part, Grade 5-6 contests 10.
 const levelOf = (key) => (key.includes("05-06") ? "5/6" : "3/4");
@@ -131,9 +133,11 @@ const pointsOf = (key) => {
     const n = Number(key.match(/_q(\d+)$/)[1]), part = levelOf(key) === "5/6" ? 10 : 8;
     return n <= part ? 3 : n <= 2 * part ? 4 : 5;
 };
+const statusOf = new Map();      // generator key -> status label of the child shown (show)
 const FILTERS = [
     { of: pointsOf, on: new Set(), pills: [[3, "3 point questions"], [4, "4 point questions"], [5, "5 point questions"]] },
     { of: levelOf, on: new Set(), pills: [["3/4", "Level 3/4"], ["5/6", "Level 5/6"]] },
+    { of: (key) => statusOf.get(key), on: new Set(), pills: ["Needs work", "Getting there", "Solid"].map((x) => [x, x]) },
 ];
 const passes = (key) => FILTERS.every((f) => !f.on.size || f.on.has(f.of(key)));
 const filterCount = el("span", "kt-text-secondary");
