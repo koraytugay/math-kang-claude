@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       canada_2019:
-        description: 'Canada Math Kangaroo 2019, Grade 3-4: finish the cube'
+        description: 'Canada Math Kangaroo 2019, Grade 3-4: finish the cube, two squares'
         type: boolean
         default: false
       canada_2026:
