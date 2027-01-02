@@ -48,6 +48,12 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 | 2007 Q23 | counting digits, writing numbers | Counting digits by groups (1-, 2-, 3-digit numbers); how many numbers are in a range | [PDF](output/previews/set-03/by_level/Grade_03-04/y2007_q23.pdf) |
 | 2007 Q24 | paper folding, fold and cut | Fold twice, cut, unfold: one cut is mirrored over both folds (4 copies, symmetric) | [PDF](output/previews/set-03/by_level/Grade_03-04/y2007_q24.pdf) |
 
+## Canada Math Kangaroo 2019, Grade 3-4
+
+| Question | Keywords | What it practises | Preview |
+|---|---|---|---|
+| 2019 Q10 | finish the cube, missing cubes, cube size | A cube is equally long, wide and tall: the longest side of the building tells how big the cube must be; then take away the cubes that are there, hidden ones too | [PDF](output/previews/set-03/by_level/Grade_03-04/y2019_q10.pdf) |
+
 ## Canada Math Kangaroo 2026, Grade 3-4
 
 | Question | Keywords | What it practises | Preview |
