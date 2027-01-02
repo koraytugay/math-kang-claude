@@ -11,15 +11,12 @@ an exam is just `python make_exam.py`.
 - `kangaroo/` — shared library: `Question`, `numeric_choices`/`text_choices`, `Fig` (drawing), `render.py` (PDF), `registry.py`.
 - `cemc-potw/level-A/` — University of Waterloo (CEMC) Problem of the Week, Grade 3/4 booklets with solutions (see its README).
 - `feedback.md` — the parent's notes on generated questions. **Read it before touching a generator.**
-- `SCOUTING.md` — progress of `/more-questions` (papers scanned, ranked list of guessed questions, decisions).
 - `make_exam.py`, `check.py` — the two commands.
 
 ## Menu (show this when the parent says hi, "what can I do?", "help" or seems unsure)
 Answer with this short list, in plain words:
 - **`/new-questions`** - "we solved a past exam and the kids struggled with some questions": tell me the exam
   and the question numbers, I add them to practice, PDFs and exams.
-- **`/more-questions`** - "find new challenges": I continue where we stopped (you don't need to remember anything), look for
-  challenging questions in past exams the kids have not solved, show you a list to cross out, and add them to practice.
 - **"Improve <question>"** or a note in `feedback.md` - fix or improve one question.
 - **"Make an exam"** - a PDF exam (or use the website: https://koraytugay.github.io/math-kang-claude/).
 - Websites: practice https://koraytugay.github.io/math-kang-claude/practice.html, parent view
@@ -29,8 +26,6 @@ Answer with this short list, in plain words:
 - **"Sync generators"** → run `python check.py`, pick MISSING entries (a few at a time unless told otherwise), write them.
 - **"We solved an exam" / `/new-questions`** → follow `.claude/skills/new-questions/SKILL.md`: ask only which
   exam and which questions, then pool, generators (with mistake labels), checks, catalog, push.
-- **"Find new challenges" / "more questions" / `/more-questions`** → follow `.claude/skills/more-questions/SKILL.md`; the
-  progress and the parent's decisions are in `SCOUTING.md`. Never ask the parent to explain it again.
 - **"Improve y2002_q06"** / feedback in `feedback.md` → edit that generator, bump `META["version"]`, mark the feedback item done.
 
 ## How to write a generator
