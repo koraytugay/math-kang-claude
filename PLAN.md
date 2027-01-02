@@ -323,3 +323,4 @@ restore window of the free plan is 6 hours, and mk_site cannot delete anything).
 - 2026-12-29 (parent view, later): the "What it practises" column is gone from the Skills table (parent: never reads it).
 - 2026-12-29 (parent view, rows): a click anywhere on a row of the Skills table ticks or unticks it (parent: the checkbox is too small to hit).
 - 2026-12-29 (parent view, status pills): Needs work / Getting there / Solid / Not tried yet pills next to the points and level ones; they follow the child shown.
+- 2027-01-02 (parent view, sorting): a click on a column head of the Skills table sorts by it, a second click turns the order around; empty cells stay at the bottom, and equal rows keep the weakest-first order (the order at the start). The year has its own column.

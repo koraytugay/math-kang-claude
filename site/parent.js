@@ -66,7 +66,7 @@ async function show(k) {
         focus.append(el("span", "kt-chip", `${g.label} · ${g.keywords[0] || ""} · ${why} · ${LEVEL_NAME[rung].toLowerCase()}`));
     }
 
-    // skills, weakest first
+    // skills, weakest first (rows that are equal in the sorted column keep this order)
     const order = { "Needs work": 0, "Getting there": 1, Solid: 2, "Not tried yet": 3 };
     const rows = gens.map((g) => ({ g, s: states.get(g.key) }))
         .sort((a, b) => order[status(a.s)[0]] - order[status(b.s)[0]] || (a.s?.run ?? 0) - (b.s?.run ?? 0)
@@ -75,6 +75,7 @@ async function show(k) {
     for (const { g, s } of rows) statusOf.set(g.key, status(s)[0]);
     const body = $("skills");
     body.innerHTML = "";
+    skillRows = [];
     for (const { g, s } of rows) {
         const mine = real.filter((a) => a.gen === g.key);
         const right = mine.filter((a) => a.correct).length;
@@ -90,8 +91,10 @@ async function show(k) {
         box.onchange = () => { if (box.checked) ticked.add(g.key); else ticked.delete(g.key); renderRun(); };
         first.append(box);
         tr.onclick = (e) => { if (e.target !== box) box.click(); };      // anywhere on the row ticks it
+        const [year, question] = g.label.split(" ");                     // "2018 Q21"
+        const skill = `${question} · ${g.keywords[0] || ""}`;
         const cells = [
-            el("td", null, `${g.label} · ${g.keywords[0] || ""}`),
+            el("td", null, year), el("td", null, skill),
             el("td"), el("td", null, s ? LEVEL_NAME[s.level] : ""),
             el("td", "kt-num", mine.length ? String(mine.length) : ""),
             el("td", "kt-num", mine.length ? `${Math.round((100 * right) / mine.length)}%` : ""),
@@ -99,11 +102,16 @@ async function show(k) {
             el("td", null, s ? day(s.last) : ""),
             el("td", "kt-num", s ? String(s.run) : ""),
         ];
-        cells[1].append(badge);
-        if (skipped) cells[5].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
+        cells[2].append(badge);
+        if (skipped) cells[6].append(el("span", "kt-badge kt-badge--orange", String(skipped)));
         tr.append(first, ...cells);
-        body.append(tr);
+        skillRows.push({ tr, by: {                                       // null: an empty cell
+            year: Number(year), skill, status: order[label], level: s ? s.level : null,
+            answers: mine.length || null, right: mine.length ? right / mine.length : null, skipped: skipped || null,
+            last: s ? s.last : null, run: s ? s.run : null,
+        } });
     }
+    sortSkills();
     applyFilters();
 
     // the exact questions to study together (studyItems): Solid skills and removed questions are left out
@@ -122,6 +130,31 @@ async function show(k) {
     countStudy();
     $("loading").hidden = true;
     $("content").hidden = false;
+}
+
+// ------------------------------------------------------------------ sorting the skills table
+// A click on a column head sorts by it, a second click turns the order around. Empty cells stay at the bottom either way.
+let skillRows = [];              // { tr, by: column -> value } of the child shown, weakest first
+const sorting = { column: "status", up: true };
+function sortSkills() {
+    const { column, up } = sorting;
+    const compare = ({ by: { [column]: a } }, { by: { [column]: b } }) => {
+        if (a === null || b === null) return (a === null) - (b === null);
+        const d = typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b;
+        return up ? d : -d;
+    };
+    $("skills").append(...[...skillRows].sort(compare).map((r) => r.tr));
+    for (const th of $("skills-head").querySelectorAll("[data-sort]")) {
+        th.setAttribute("aria-sort", th.dataset.sort !== column ? "none" : up ? "ascending" : "descending");
+    }
+}
+for (const th of $("skills-head").querySelectorAll("[data-sort]")) {
+    th.onclick = () => {
+        sorting.up = sorting.column === th.dataset.sort ? !sorting.up : true;
+        sorting.column = th.dataset.sort;
+        sortSkills();
+    };
+    th.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); } };
 }
 
 // ------------------------------------------------------------------ filters of the skills table

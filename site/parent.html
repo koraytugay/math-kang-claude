@@ -79,8 +79,16 @@
                 </div>
             </div>
             <div class="kt-table-wrap kt-mt-2"><table class="kt-table kt-table--compact">
-                <thead><tr><th><input type="checkbox" id="run-all" aria-label="Select all skills"></th><th>Skill</th><th>Status</th><th>Level</th>
-                    <th class="kt-num">Answers</th><th class="kt-num">Right first try</th><th class="kt-num">Skipped</th><th>Last</th><th class="kt-num">Right in a row</th></tr></thead>
+                <thead id="skills-head"><tr><th><input type="checkbox" id="run-all" aria-label="Select all skills"></th>
+                    <th data-sort="year" aria-sort="none" tabindex="0">Year</th>
+                    <th data-sort="skill" aria-sort="none" tabindex="0">Skill</th>
+                    <th data-sort="status" aria-sort="none" tabindex="0">Status</th>
+                    <th data-sort="level" aria-sort="none" tabindex="0">Level</th>
+                    <th class="kt-num" data-sort="answers" aria-sort="none" tabindex="0">Answers</th>
+                    <th class="kt-num" data-sort="right" aria-sort="none" tabindex="0">Right first try</th>
+                    <th class="kt-num" data-sort="skipped" aria-sort="none" tabindex="0">Skipped</th>
+                    <th data-sort="last" aria-sort="none" tabindex="0">Last</th>
+                    <th class="kt-num" data-sort="run" aria-sort="none" tabindex="0">Right in a row</th></tr></thead>
                 <tbody id="skills"></tbody>
             </table></div>
             </div>
