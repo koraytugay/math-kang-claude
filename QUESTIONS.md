@@ -54,6 +54,7 @@ A part of a keyword is enough (`cube` finds every cube question). Topics like `p
 |---|---|---|---|
 | 2019 Q10 | finish the cube, missing cubes, cube size | A cube is equally long, wide and tall: the longest side of the building tells how big the cube must be; then take away the cubes that are there, hidden ones too | [PDF](output/previews/set-03/by_level/Grade_03-04/y2019_q10.pdf) |
 | 2019 Q11 | two squares, square numbers, tiles left over | A square needs 1, 4, 9, 16, 25, ... tiles: write these numbers down and look for the two that use up all the tiles | [PDF](output/previews/set-03/by_level/Grade_03-04/y2019_q11.pdf) |
+| 2019 Q12 | woven strips, seen from the back, over and under | From the back two things change: left and right change places, and the strip that was on top at a crossing is now underneath | [PDF](output/previews/set-03/by_level/Grade_03-04/y2019_q12.pdf) |
 
 ## Canada Math Kangaroo 2026, Grade 3-4
 
